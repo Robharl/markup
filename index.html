@@ -40,12 +40,12 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 <div id="stage"><canvas id="c"></canvas><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
 <div id="sty"><div id="stt"></div><div id="sw"></div><label id="wl"></label><input id="wr" type="range" min="0" max="1000" step="1"><label id="ol"></label><input id="or" type="range" min="10" max="100" step="5"><button id="stx" style="width:100%">Close</button></div><div id="dlg"><div id="box"></div></div></div>
 <footer><div class="row"><button id="pan" class="on">Move</button><button id="line">Line</button><button id="route">Route</button><button id="edit">Edit</button><button id="style">Style</button></div>
-<div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="len">Hide dims</button></div></footer>
+<div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="len">Hide dims</button><button id="exp">Export</button></div></footer>
 <input id="pick" type="file" accept="application/pdf,.pdf" hidden>
 <script type="module">
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='4', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='5', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -77,11 +77,9 @@ function draw(){
       p.forEach((q,i)=>(tip&&i===vi)||dot(q,10,i===vi?'#ffc861':'#fff','#1c2430'))}}
   if(start)dot(start,4,'#fff',style.color);
   g.setTransform(dpr,0,0,dpr,0,0);
-  if(cur.scale&&!cur.hideLen)for(const m of all){if(m.cal)continue;const p=shape(m);if(p.length<2)continue;
-    const at=(a,b)=>{const q=mid(a,b);if(m===chosen){if(Math.abs(b.x-a.x)>Math.abs(b.y-a.y))q.y-=26/v.s;else q.x+=48/v.s}return q};
-    if(m.type!=='route'){label(at(p[0],p[1]),fmt(dist(p)));continue}
-    if(p.length>2)for(let i=1;i<p.length;i++)if(dist([p[i-1],p[i]])*v.s>70)label(at(p[i-1],p[i]),fmt(dist([p[i-1],p[i]])));
-    label(p[p.length-1],(p.length>2?'Total ':'')+fmt(dist(p)),m.color)}
+  if(cur.scale&&!cur.hideLen){g.font='600 13px -apple-system,system-ui,sans-serif';g.textBaseline='middle';
+    for(const b of layout(all.filter(m=>!m.cal).map(m=>({m,p:shape(m).map(toScreen),d:shape(m)})),t=>g.measureText(t).width+10,20,v.s,chosen,c.width/dpr)){
+      g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
   if(tip)loupe();
 }
 const ptsOf=m=>m.type==='route'?m.pts:[{x:m.x1,y:m.y1},{x:m.x2,y:m.y2}];
@@ -89,9 +87,20 @@ const openRoute=()=>cur?.marks.find(m=>m.open);
 const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const dist=p=>p.slice(1).reduce((t,q,i)=>t+Math.hypot(q.x-p[i].x,q.y-p[i].y),0);   // in PDF points
 const fmt=d=>(d*cur.scale.m).toFixed(2)+' m';
-function label(p,t,bg){                              // constant size on screen; route totals are filled and sit clear of the end point
-  g.font='600 13px -apple-system,system-ui,sans-serif';const w=g.measureText(t).width+10,sx=p.x*v.s+v.x,W0=c.width/dpr;let x=sx-(bg?-14:w/2);if(sx>0&&sx<W0)x=Math.max(2,Math.min(W0-w-2,x));const y=p.y*v.s+v.y-(bg?30:10);
-  g.fillStyle='#ffffffe6';g.fillRect(x,y,w,20);if(bg){g.strokeStyle=bg;g.lineWidth=2;g.strokeRect(x,y,w,20)}g.fillStyle='#111';g.textBaseline='middle';g.fillText(t,x+5,y+10.5)}
+/* dimension labels for screen and PDF: totals and single lines first, then legs; each takes the first spot that is clear of the others */
+function layout(items,wide,h,k,chosen,W0){
+  const out=[], hits=b=>out.some(o=>b.x<o.x+o.w+2&&o.x<b.x+b.w+2&&b.y<o.y+h+2&&o.y<b.y+h+2);
+  const put=(t,q,spots,edge,must)=>{const w=wide(t),bs=spots(w).map(([x,y])=>{x-=w/2;if(W0&&q.x>0&&q.x<W0)x=Math.max(2,Math.min(W0-w-2,x));return{x,y:y-h/2,w,t,edge}});
+    const b=bs.find(b=>!hits(b))||(must?bs[0]:null);if(b)out.push(b)};
+  const along=(a,b,m)=>w=>{const L=Math.hypot(b.x-a.x,b.y-a.y)||1,q=mid(a,b);let nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L;if(ny>0||(ny===0&&nx<0)){nx=-nx;ny=-ny}
+    const d=Math.abs(nx)*w/2+Math.abs(ny)*h/2+m.width*k/2+(m===chosen?14:5), side=[[q.x+nx*d,q.y+ny*d],[q.x-nx*d,q.y-ny*d]];
+    return m!==chosen&&L>w*1.6?[[q.x,q.y],...side]:side};
+  const live=items.filter(i=>i.p.length>1);
+  for(const {m,p,d} of live){if(m.type!=='route')put(fmt(dist(d)),mid(p[0],p[1]),along(p[0],p[1],m),null,true);
+    else{const e=p.at(-1),f=m.width*k/2;put((p.length>2?'Total ':'')+fmt(dist(d)),e,w=>[1,2.2].flatMap(n=>[[1,-1],[1,1],[-1,-1],[-1,1]].map(([a,b])=>[e.x+a*(w/2+12+f),e.y+b*(h/2+10+f)*n])),m.color,true)}}
+  for(const {m,p,d} of live)if(m.type==='route'&&p.length>2)for(let i=1;i<p.length;i++){const t=fmt(dist([d[i-1],d[i]]));
+    if(Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y)>wide(t)*.8)put(t,mid(p[i-1],p[i]),along(p[i-1],p[i],m),null,false)}
+  return out}
 function loupe(){                                    // magnified view of what is under the finger
   const R=62,k=2.2,w=c.width/dpr,x=Math.min(w-R-6,Math.max(R+6,tip.x)),y=tip.y>2*R+50?tip.y-R-46:tip.y+R+46;
   g.save();g.beginPath();g.arc(x,y,R,0,7);g.fillStyle='#8d939c';g.fill();g.clip();
@@ -199,6 +208,34 @@ $('undo').onclick=()=>{if(start){start=null;hint();ui();draw()}else step('undo',
 $('del').onclick=()=>{const m=selected();if(!m)return;snap();cur.marks.splice(cur.marks.indexOf(m),1);sel=null;vi=-1;save();hint();ui();draw()};
 $('bend').onclick=()=>{const m=selected();if(!m||vi<0||m.pts.length<3)return;snap();m.pts.splice(vi,1);vi=-1;save();ui();draw()};
 $('more').onclick=()=>{const m=selected();if(!m)return;snap();m.open=true;setTool('route');save();ui();draw()};
+
+/* export: markups are added as vectors to page 1 of the original PDF; the stored drawing is not changed */
+async function buildPdf(){
+  const L=window.PDFLib||await new Promise((ok,no)=>{const e=el('script',{src:'pdf-lib.min.js',onload:()=>ok(window.PDFLib),onerror:()=>no(Error('export part not loaded'))});document.head.append(e)});
+  const rec=await get('pdf',cur.id), out=await L.PDFDocument.load(rec.data,{updateMetadata:false}), pg=out.getPages()[0], vp=page.getViewport({scale:1});
+  const [ox,oy]=vp.convertToPdfPoint(0,0),[ax,ay]=vp.convertToPdfPoint(1,0),[bx,by]=vp.convertToPdfPoint(0,1);      // draw in screen-style page coordinates, whatever the page rotation
+  const rgb=h=>L.rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)), font=await out.embedFont(L.StandardFonts.HelveticaBold), F=pg.node.newFontDictionary('MarkupF',font.ref);
+  const gs=a=>L.setGraphicsState(pg.node.newExtGState('MarkupG',out.context.obj({Type:'ExtGState',CA:a,ca:a})));
+  const ops=[L.pushGraphicsState(),L.concatTransformationMatrix(ax-ox,ay-oy,bx-ox,by-oy,ox,oy),L.setLineCap(1),L.setLineJoin(1)];
+  for(const m of cur.marks){const p=ptsOf(m);if(p.length<2)continue;
+    ops.push(gs(m.opacity??1),L.setStrokingColor(rgb(m.color)),L.setLineWidth(m.width),L.moveTo(p[0].x,p[0].y),...p.slice(1).map(q=>L.lineTo(q.x,q.y)),L.stroke())}
+  if(cur.scale&&!cur.hideLen){const S=10,h=15;
+    for(const b of layout(cur.marks.map(m=>({m,p:ptsOf(m),d:ptsOf(m)})),t=>font.widthOfTextAtSize(t,S)+8,h,1,null,0)){
+      ops.push(gs(.9),L.setFillingColor(L.rgb(1,1,1)),L.rectangle(b.x,b.y,b.w,h),L.fill(),gs(1));
+      if(b.edge)ops.push(L.setStrokingColor(rgb(b.edge)),L.setLineWidth(1.2),L.rectangle(b.x,b.y,b.w,h),L.stroke());
+      ops.push(L.setFillingColor(L.rgb(0,0,0)),L.beginText(),L.setFontAndSize(F,S),L.setTextMatrix(1,0,0,-1,b.x+4,b.y+h-4),L.showText(font.encodeText(b.t)),L.endText())}}
+  ops.push(L.popGraphicsState());pg.pushOperators(...ops);
+  const n=new Date(),z=x=>String(x).padStart(2,'0');
+  return new File([await out.save()],rec.name+' - marked up '+n.getFullYear()+'-'+z(n.getMonth()+1)+'-'+z(n.getDate())+' '+z(n.getHours())+z(n.getMinutes())+'.pdf',{type:'application/pdf'})}
+$('exp').onclick=async()=>{if(!page)return;endRoute();setTool('pan');if(!cur.marks.length){msg('Nothing drawn yet, so there is nothing to export.');return}
+  $('exp').disabled=true;msg('Making the PDF\u2026');
+  try{const f=await buildPdf();msg('');const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB)'});
+    const go=async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});
+        else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+        closeDlg()}catch(e){if(e.name!=='AbortError')note.textContent='Could not share: '+e.message}};
+    dialog(el('p',{textContent:'PDF ready'}),note,el('p',{textContent:cur.hideLen?'Dims are hidden, so they are not in this PDF.':'Tap Save, then Save to Files and choose OneDrive.'}),
+      row(el('button',{textContent:'Save or share',onclick:go,style:'background:#1f8a4c'})),row(el('button',{textContent:'Close',onclick:closeDlg})))}
+  catch(e){msg('Could not export: '+e.message)}finally{$('exp').disabled=false}};
 
 /* one finger: pan, place a point or edit; two fingers: always zoom/pan. Points are set on release, never on touch */
 const pts=new Map(), at=e=>{const r=c.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}, toPage=p=>({x:(p.x-v.x)/v.s,y:(p.y-v.y)/v.s}), toScreen=q=>({x:q.x*v.s+v.x,y:q.y*v.s+v.y});
