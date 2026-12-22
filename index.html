@@ -14,11 +14,11 @@ header,footer{display:flex;gap:8px;align-items:center;padding:8px 10px;flex:none
 header{padding-top:calc(8px + env(safe-area-inset-top))}
 footer{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 #name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
-button{font:600 16px inherit;font-family:inherit;min-height:46px;padding:0 16px;border:0;border-radius:10px;background:#36435a;color:#fff}
+button{touch-action:manipulation;font:600 16px inherit;font-family:inherit;min-height:46px;padding:0 16px;border:0;border-radius:10px;background:#36435a;color:#fff}
 button.on{background:#e0322b}button:disabled{opacity:.4}
 footer{flex-direction:column;align-items:stretch}footer .row{margin:0}footer button{flex:1;padding:0;font-size:14px}
 #title{flex:1;min-width:0}#scale{font-size:15px;padding:0 12px}#scale.warn{color:#ffc861}
-#ctx{position:absolute;right:12px;left:12px;bottom:12px;display:flex;gap:8px;justify-content:flex-end;pointer-events:none}#ctx button{pointer-events:auto;min-height:50px;font-size:15px;box-shadow:0 1px 6px #0006}
+#ctx{position:absolute;right:12px;left:12px;bottom:12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;pointer-events:none}#wid{display:flex;align-items:center;width:100%;pointer-events:auto;background:#1c2430;border-radius:10px;box-shadow:0 1px 6px #0006}#wid[hidden]{display:none}#wid span{flex:1;text-align:center;font-size:15px}#wid button{min-width:64px;font-size:24px;box-shadow:none}#ctx button{pointer-events:auto;min-height:50px;font-size:15px;box-shadow:0 1px 6px #0006}
 #ctx button[hidden]{display:none}#done{background:#1f8a4c;min-width:110px}#del{background:#b3261e}
 #sty{position:absolute;left:0;right:0;bottom:0;background:#1c2430;padding:12px 14px;display:none;z-index:1;border-radius:14px 14px 0 0}#sty.show{display:block}
 #sty label{display:block;font-size:14px;margin:6px 0 0}#sty input{width:100%;height:40px;margin:0;touch-action:none}
@@ -37,15 +37,15 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #off{font-size:13px;color:#ffc861;white-space:nowrap}#off.ok{color:#7ddc98}
 </style></head><body>
 <header><button id="files">Drawings</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div></div><button id="scale">Set scale</button></header>
-<div id="stage"><canvas id="c"></canvas><div id="list"></div><div id="msg"></div><div id="ctx"><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
-<div id="sty"><div id="stt"></div><div id="sw"></div><label id="wl"></label><input id="wr" type="range" min="0" max="11" step="1"><label id="ol"></label><input id="or" type="range" min="10" max="100" step="5"><button id="stx" style="width:100%">Close</button></div><div id="dlg"><div id="box"></div></div></div>
+<div id="stage"><canvas id="c"></canvas><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
+<div id="sty"><div id="stt"></div><div id="sw"></div><label id="wl"></label><input id="wr" type="range" min="0" max="1000" step="1"><label id="ol"></label><input id="or" type="range" min="10" max="100" step="5"><button id="stx" style="width:100%">Close</button></div><div id="dlg"><div id="box"></div></div></div>
 <footer><div class="row"><button id="pan" class="on">Move</button><button id="line">Line</button><button id="route">Route</button><button id="edit">Edit</button><button id="style">Style</button></div>
 <div class="row"><button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="len">Hide dims</button></div></footer>
 <input id="pick" type="file" accept="application/pdf,.pdf" hidden>
 <script type="module">
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='3', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='4', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -102,7 +102,7 @@ function loupe(){                                    // magnified view of what i
 /* scale: metres on site per PDF point. Read from the drawing if it states exactly one, otherwise the user sets it */
 function ui(){const s=cur?.scale,b=$('scale'),o=openRoute();b.textContent=s?s.label+(s.auto?' ?':''):'Set scale';b.classList.toggle('warn',!s||!!s.auto);
   $('len').textContent=cur?.hideLen?'Show dims':'Hide dims';$('len').classList.toggle('on',!!cur?.hideLen);
-  const m=selected();$('done').hidden=!o;$('del').hidden=!m;$('more').hidden=m?.type!=='route'||vi>=0;$('bend').hidden=!(m?.type==='route'&&vi>=0&&m.pts.length>2);
+  const m=selected();$('done').hidden=!o;$('wid').hidden=!m;if(m)$('wtx').textContent=(m.type==='route'?'Route':'Line')+' width '+wtext(m);$('del').hidden=!m;$('more').hidden=m?.type!=='route'||vi>=0;$('bend').hidden=!(m?.type==='route'&&vi>=0&&m.pts.length>2);
   $('undo').disabled=!start&&!cur?.undo?.length;$('redo').disabled=!cur?.redo?.length;$('style').style.borderColor=(m||o||style).color;if($('sty').classList.contains('show'))styleUI();
   if(o&&tool==='route')msg('Route: '+o.pts.length+' point'+(o.pts.length===1?'':'s')+(cur.scale?', '+fmt(dist(o.pts)):'')+'. Tap to add bends, then Done.')}
 async function readScale(p){try{const t=(await p.getTextContent()).items.map(i=>i.str).join(' ');
@@ -115,15 +115,22 @@ function step(from,to){if(!cur?.[from].length)return;cur[to].push(JSON.stringify
   msg('');if(openRoute())setTool('route');else if(tool==='route')hint();save();ui();draw()}
 const selected=()=>tool==='edit'&&sel?cur?.marks.find(m=>m.id===sel):undefined;
 /* style: applies to the selected item, otherwise to whatever is drawn next */
-const COL=['#e0322b','#f28c1e','#f5d21f','#1f8a4c','#0b62d6','#8a35c9','#111111','#ffffff'], WID=[1,2,3,5,7,10,14,20,28,40,60,85];
+const COL=['#e0322b','#f28c1e','#f5d21f','#1f8a4c','#0b62d6','#8a35c9','#111111','#ffffff'];
+/* widths are set in 0.1 mm steps on paper; the slider is logarithmic so thin lines get most of the travel */
+const MM=PT*1000, WMIN=.1, WMAX=30, wmm=m=>m.width*MM, wset=mm=>Math.round(Math.min(WMAX,Math.max(WMIN,mm))*10)/10/MM;
+const wtext=m=>wmm(m).toFixed(1)+' mm'+(cur?.scale?' ('+Math.round(m.width*cur.scale.m*1000)+' mm on site)':'');
 let style={color:'#e0322b',width:5,opacity:1};try{style={...style,...JSON.parse(localStorage.style||'{}')}}catch{}
 function restyle(k,val,first){const m=selected()||openRoute();if(m){if(first)snap();m[k]=val}if(!selected()){style[k]=val;try{localStorage.style=JSON.stringify(style)}catch{}}ui();draw()}
 function styleUI(){const m=selected()||openRoute()||style,o=m.opacity??1;$('stt').textContent=selected()?'Selected '+m.type:'New lines and routes';
   $('sw').replaceChildren(...COL.map(k=>{const b=el('button',{className:k===m.color?'on':'',ariaLabel:k,onclick:()=>{restyle('color',k,true);save()}});b.style.background=k;return b}));
-  $('wr').value=WID.reduce((b,w,i)=>Math.abs(w-m.width)<Math.abs(WID[b]-m.width)?i:b,0);$('or').value=Math.round(o*100);
-  $('wl').textContent='Width: '+(m.width*PT*1000).toFixed(1)+' mm on paper'+(cur?.scale?', '+Math.round(m.width*cur.scale.m*1000)+' mm on site':'');$('ol').textContent='Opacity: '+Math.round(o*100)+'%'}
-let sliding=false;for(const [id,k,f] of [['wr','width',x=>WID[x]],['or','opacity',x=>x/100]]){
+  if(!sliding)$('wr').value=1000*Math.log(wmm(m)/WMIN)/Math.log(WMAX/WMIN);$('or').value=Math.round(o*100);
+  $('wl').textContent='Width: '+wtext(m);$('ol').textContent='Opacity: '+Math.round(o*100)+'%'}
+let sliding=false;for(const [id,k,f] of [['wr','width',x=>wset(WMIN*(WMAX/WMIN)**(x/1000))],['or','opacity',x=>x/100]]){
   $(id).oninput=e=>{restyle(k,f(+e.target.value),!sliding);sliding=true};$(id).onchange=()=>{sliding=false;if(cur)save()}}
+for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;                // tap for one step, hold to keep going; one undo per press
+  const go=first=>{const m=selected();if(m)restyle('width',wset(wmm(m)+d),first)},end=()=>{if(t){clearTimeout(t);t=0;save()}};
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);go(true);const rep=()=>{go(false);t=setTimeout(rep,70)};t=setTimeout(rep,400)};
+  b.onpointerup=b.onpointercancel=end;b.oncontextmenu=e=>e.preventDefault()}
 $('style').onclick=()=>{if($('sty').classList.toggle('show'))styleUI()};$('stx').onclick=()=>$('sty').classList.remove('show');
 const setScale=(m,label)=>{cur.scale={m,label};closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();ui();draw()};
 const closeDlg=()=>{$('dlg').classList.remove('show');draft=start=null;draw()};
@@ -200,6 +207,7 @@ const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const setPt=(m,i,q)=>{if(m.type==='route')m.pts[i]=q;else if(i)[m.x2,m.y2]=[q.x,q.y];else[m.x1,m.y1]=[q.x,q.y]};
 const segGap=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return gap(p,{x:a.x+t*dx,y:a.y+t*dy})};
 const near=(m,p)=>{const q=ptsOf(m).map(toScreen);let d=1e9;for(let i=1;i<q.length;i++)d=Math.min(d,segGap(p,q[i-1],q[i]));return Math.max(0,d-m.width*v.s/2)};
+const pickAt=p=>cur.marks.map(m=>[near(m,p),m]).filter(x=>x[0]<28).sort((a,b)=>a[0]-b[0])[0]?.[1];
 function grab(p){                                    // what an edit touch landed on: a point, a mid-leg handle, the item itself, or nothing
   const m=selected();if(!m)return{kind:'none',from:p};const q=ptsOf(m).map(toScreen);
   let b=-1;q.forEach((a,i)=>{if(gap(a,p)<28&&(b<0||gap(a,p)<gap(q[b],p)))b=i});
@@ -207,14 +215,15 @@ function grab(p){                                    // what an edit touch lande
   if(m.type==='route')for(let i=1;i<q.length;i++){const a=mid(q[i-1],q[i]);if(gap(q[i-1],q[i])>70&&gap(a,p)<24)return{kind:'mid',i,from:p,off:{x:a.x-p.x,y:a.y-p.y}}}
   return{kind:near(m,p)<18?'body':'none',from:p}}
 function pull(p,o){const m=selected();
-  if(!drag.moved){if(gap(p,drag.from)<5)return;drag.moved=true;if(drag.kind!=='none')snap();o=drag.from;
+  if(!drag.moved){if(gap(p,drag.from)<(drag.kind==='none'||drag.fresh?12:5))return;drag.moved=true;if(drag.kind!=='none')snap();o=drag.from;
     if(drag.kind==='mid'){m.pts.splice(drag.i,0,{x:0,y:0});drag.kind='pt'}}
   if(drag.kind==='pt'){vi=drag.i;tip={x:p.x+drag.off.x,y:p.y+drag.off.y};setPt(m,vi,toPage(tip))}
   else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;ptsOf(m).map(q=>({x:q.x+dx,y:q.y+dy})).forEach((q,i)=>setPt(m,i,q))}
   else{v.x+=p.x-o.x;v.y+=p.y-o.y}}
 c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;c.setPointerCapture(e.pointerId);const p=at(e);pts.set(e.pointerId,p);
   if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}live=tip=drag=null;ui()}
-  else if(tool==='edit')drag=grab(p);
+  else if(tool==='edit'){drag=grab(p);
+    if(drag.kind==='none'){const b=pickAt(p);if(b){sel=b.id;vi=-1;drag=grab(p);drag.fresh=true;if(drag.kind!=='pt')drag.kind='none';hint();ui()}}}   // touching an item selects it at once, so its ends can be dragged straight away
   else if(tool!=='pan'){live=toPage(p);tip=p}
   draw()};
 c.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const p=at(e);
@@ -232,7 +241,7 @@ function place(q){
   snap();cur.marks.push(m);start=null;save();hint()}
 const up=e=>{const p=pts.get(e.pointerId);if(!pts.delete(e.pointerId))return;const d=drag,q=live;drag=live=tip=null;
   if(d){if(d.moved){if(d.kind!=='none')save()}
-    else if(e.type==='pointerup'){if(d.kind==='pt')vi=d.i;else{vi=-1;const b=cur.marks.map(m=>[near(m,p),m]).filter(x=>x[0]<24).sort((a,b)=>a[0]-b[0])[0];sel=b?b[1].id:null}hint()}ui()}
+    else if(e.type==='pointerup'){if(d.kind==='pt'){if(!d.fresh)vi=d.i}else{vi=-1;sel=pickAt(p)?.id??null}hint()}ui()}
   else if(q&&e.type==='pointerup'){place(q);ui()}
   draw();if(!pts.size)sharpen()};
 c.onpointerup=c.onpointercancel=up;
