@@ -38,7 +38,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #off{font-size:13px;color:#ffc861;white-space:nowrap}#off.ok{color:#7ddc98}
 </style></head><body>
 <header><button id="files">Drawings</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div></div><button id="scale">Set scale</button></header>
-<div id="stage"><canvas id="c"></canvas><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="heads" hidden></button><button id="size" hidden>Size</button><button id="turn" hidden>Turn 90°</button><button id="again" hidden>Another</button><button id="txt" hidden>Edit text</button><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
+<div id="stage"><canvas id="c"></canvas><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="heads" hidden></button><button id="size" hidden>Name</button><button id="turn" hidden>Turn 90°</button><button id="again" hidden>Another</button><button id="txt" hidden>Edit text</button><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
 <div id="sty"><div id="stt"></div><div id="sw"></div><label id="wl"></label><input id="wr" type="range" min="0" max="1000" step="1"><label id="ol"></label><input id="or" type="range" min="10" max="100" step="5"><button id="stx" style="width:100%">Close</button></div><div id="dlg"><div id="box"></div></div></div>
 <footer><div class="row"><button id="rect">Box</button><button id="arrow">Arrow</button><button id="note">Note</button></div>
 <div class="row"><button id="pan" class="on">Move</button><button id="line">Line</button><button id="route">Route</button><button id="edit">Edit</button><button id="style">Style</button></div>
@@ -47,7 +47,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 <script type="module">
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='6', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='7', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -67,7 +67,7 @@ function draw(){
   if(base)g.drawImage(base,0,0,W,H);
   if(hi)g.drawImage(hi.c,hi.x,hi.y,hi.w,hi.h);
   g.lineCap=g.lineJoin='round';
-  const wip=draft||(tool==='rect'&&live&&pend&&{type:'rect',...style(),...pend,x:live.x,y:live.y})||(start&&{type:tool==='arrow'?'arrow':'line',heads:1,x1:start.x,y1:start.y,x2:(live||start).x,y2:(live||start).y,...style(),...(tool==='cal'?{color:'#1f8a4c',opacity:1,width:3,cal:true}:{})});
+  const wip=draft||(tool==='rect'&&live&&pend&&{type:'rect',...style(),...pend,x:live.x,y:live.y})||(tool==='rect'&&start&&(live?sizeBox({type:'rect',...style(),a:0},start,live):null))||(tool!=='rect'&&start&&{type:tool==='arrow'?'arrow':'line',heads:1,x1:start.x,y1:start.y,x2:(live||start).x,y2:(live||start).y,...style(),...(tool==='cal'?{color:'#1f8a4c',opacity:1,width:3,cal:true}:{})});
   const all=[...cur.marks,...(wip?[wip]:[])], shape=m=>m===openRoute()&&live&&tool==='route'?[...m.pts,live]:ptsOf(m), chosen=selected();
   const trace=p=>{g.beginPath();g.moveTo(p[0].x,p[0].y);for(const q of p.length>1?p.slice(1):p)g.lineTo(q.x,q.y);g.stroke()};
   const dot=(q,rad,fill,edge)=>{g.fillStyle=fill;g.strokeStyle=edge;g.lineWidth=2/v.s;g.beginPath();g.arc(q.x,q.y,rad/v.s,0,7);g.fill();g.stroke()};
@@ -89,6 +89,9 @@ const ptsOf=m=>m.type==='route'?m.pts:m.type==='rect'?corners(m):m.type==='note'
 /* boxes keep their real size in mm (w along the angle a, h across it) about a centre, so they stay true if the scale changes */
 const ptPerMm=()=>1/1000/(cur.scale?.m||PT*100);
 const corners=m=>{const k=ptPerMm()/2,c=Math.cos(m.a),n=Math.sin(m.a);return[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const x=i*m.w*k,y=j*m.h*k;return{x:m.x+x*c-y*n,y:m.y+x*n+y*c}})};
+/* size a box from a fixed corner o to the point q, in 10 mm steps; (si,sj) says which corner is being dragged, or 0 to follow the finger */
+function sizeBox(m,o,q,si,sj){const c=Math.cos(m.a),n=Math.sin(m.a),k=ptPerMm(),dx=q.x-o.x,dy=q.y-o.y,u=dx*c+dy*n,t=-dx*n+dy*c;si=si||(u<0?-1:1);sj=sj||(t<0?-1:1);
+  m.w=Math.max(10,Math.round(u*si/k/10)*10);m.h=Math.max(10,Math.round(t*sj/k/10)*10);const x=si*m.w*k/2,y=sj*m.h*k/2;m.x=o.x+x*c-y*n;m.y=o.y+x*n+y*c;return m}
 const spin=m=>{const d=m.w*ptPerMm()/2+44/v.s;return{x:m.x+d*Math.cos(m.a),y:m.y+d*Math.sin(m.a)}};
 const FONT='600 100px -apple-system,Helvetica,Arial,sans-serif';
 const lines=t=>t.split('\n').flatMap(l=>{const o=[''];for(const w of l.split(' '))if(o.at(-1)&&(o.at(-1)+' '+w).length>36)o.push(w);else o[o.length-1]+=(o.at(-1)?' ':'')+w;return o});
@@ -119,7 +122,7 @@ function layout(items,wide,h,k,chosen,W0){
   const along=(a,b,m)=>w=>{const L=Math.hypot(b.x-a.x,b.y-a.y)||1,q=mid(a,b);let nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L;if(ny>0||(ny===0&&nx<0)){nx=-nx;ny=-ny}
     const d=Math.abs(nx)*w/2+Math.abs(ny)*h/2+m.width*k/2+(m===chosen?14:5), side=[[q.x+nx*d,q.y+ny*d],[q.x-nx*d,q.y-ny*d]];
     return m!==chosen&&L>w*1.6?[[q.x,q.y],...side]:side};
-  for(const {m,p} of items)if(m.type==='rect'){const t=[m.text,cur.hideLen?'':m.w+' x '+m.h].filter(Boolean).join('  '),xs=p.map(q=>q.x),ys=p.map(q=>q.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys),q=mid(p[0],p[2]);
+  for(const {m,p} of items)if(m.type==='rect'){const t=[m.text,m===chosen||!m.id?m.w+' x '+m.h:''].filter(Boolean).join('  '),xs=p.map(q=>q.x),ys=p.map(q=>q.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys),q=mid(p[0],p[2]);
     if(t&&(!W0||m===chosen||Math.max(W,H)>24))put(t,q,w=>[...(W>w+6&&H>h+4?[[q.x,q.y]]:[]),[q.x,q.y+H/2+h/2+4],[q.x,q.y-H/2-h/2-4],[q.x+W/2+w/2+4,q.y],[q.x-W/2-w/2-4,q.y]],null,true)}
   if(cur.hideLen)return out;
   const live=items.filter(i=>i.p.length>1&&(i.m.type==='line'||i.m.type==='route'));
@@ -166,12 +169,9 @@ function styleUI(){const m=selected()||openRoute()||style(),o=m.opacity??1,kd=ki
   if(!sliding)$('wr').value=1000*Math.log(wmm(m)/WMIN)/Math.log(WMAX/WMIN);$('or').value=Math.round(o*100);
   $('wl').textContent={line:'Width: ',rect:'Outline: ',note:'Text size: '}[kd]+wtext(m,kd==='note');$('ol').textContent=(kd==='rect'?'Fill opacity: ':'Opacity: ')+Math.round(o*100)+'%'}
 let pend=null;                                       // the box waiting to be placed
-const mm=i=>{const n=parseFloat(i.value.replace(/[\s,.](?=\d{3}(\D|$))/g,'').replace(',','.'));return n>=10&&n<=100000?n:(i.style.outline='3px solid #e0322b',0)};
-function askBox(m){let last={};try{last=JSON.parse(localStorage.box||'{}')}catch{}
-  const a=num('Length, mm'),b=num('Width, mm'),t=el('input',{placeholder:'Name, optional (e.g. DB-1)'}),o=m||last;if(o.w){a.value=o.w;b.value=o.h}if(m?.text)t.value=m.text;
-  dialog(el('p',{textContent:m?'Box size on site, in mm':'New box: size on site, in mm'}),row(a,b),row(t),
-    row(el('button',{textContent:m?'Save':'Place it',style:'background:#1f8a4c',onclick:()=>{const w=mm(a),h=mm(b);if(!w||!h)return;try{localStorage.box=JSON.stringify({w,h})}catch{}
-      const d={w,h,text:t.value.trim()};closeDlg();if(m){snap();Object.assign(cur.marks.find(k=>k.id===m.id),d);save();ui();draw()}else{pend={...d,a:0};setTool('rect')}}}),el('button',{textContent:'Cancel',onclick:closeDlg})))}
+const boxDims=m=>msg(m.w+' x '+m.h+' mm');
+function askName(m){const t=el('input',{placeholder:'Name, e.g. DB-1',value:m.text||''});
+  dialog(el('p',{textContent:'Box name (leave empty for none)'}),row(t),row(el('button',{textContent:'Save',style:'background:#1f8a4c',onclick:()=>{closeDlg();snap();cur.marks.find(k=>k.id===m.id).text=t.value.trim();save();ui();draw()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
 function askNote(m,q){const t=el('textarea',{rows:3,placeholder:'Note'});if(m)t.value=m.text;
   dialog(t,row(el('button',{textContent:m?'Save':'Add note',style:'background:#1f8a4c',onclick:()=>{const x=t.value.trim();if(!x)return;closeDlg();snap();
     if(m)Object.assign(cur.marks.find(k=>k.id===m.id),{text:x});else{const n={id:uid(),type:'note',x:q.x,y:q.y,text:x,...styles.note};cur.marks.push(n);pickNew(n)}save();ui();draw()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
@@ -240,16 +240,16 @@ $('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
   catch(x){msg('Could not save drawing: '+x)}};
 const hint=()=>msg(({line:start?'Now the end point. Hold and drag to place it, release to set.':'Start point: hold and drag to place it, release to set.',
   arrow:start?'Now the arrow head. Hold and drag to place it, release to set.':'Arrow tail: hold and drag to place it, release to set.',
-  rect:'Hold and drag to position the box, release to set.',note:'Tap where the note goes.',
+  rect:pend?'Hold and drag to position the box, release to set.':start?'Now the opposite corner. Hold and drag to size it, release to set.':'First corner: hold and drag to place it, release to set.',note:'Tap where the note goes.',
   cal:start?'Now the other end of the known dimension.':'Known dimension: place one end, release to set.',route:'Tap each bend. Hold and drag to place it, release to set.',
-  edit:selected()?.type==='rect'?'Drag a corner to line it up, the box to move it, or the yellow dot to turn it.':selected()?.type==='note'?'Drag the note to move it.':selected()?'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.':'Tap an item to edit it.'})[tool]);
+  edit:selected()?.type==='rect'?'Drag a corner to resize, the box to move it, or the yellow dot to turn it.':selected()?.type==='note'?'Drag the note to move it.':selected()?'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.':'Tap an item to edit it.'})[tool]);
 const setTool=t=>{tool=t;start=live=draft=tip=drag=null;vi=-1;if(t!=='edit')sel=null;for(const k of['pan','line','route','edit','rect','arrow','note'])$(k).classList.toggle('on',t===k);if(page){hint();ui();draw()}};
 $('pan').onclick=()=>setTool('pan');$('line').onclick=()=>{endRoute();setTool('line')};$('route').onclick=()=>setTool('route');
 $('edit').onclick=()=>{endRoute();setTool('edit')};$('fit').onclick=()=>page&&fit();
 $('arrow').onclick=()=>{endRoute();setTool('arrow')};$('note').onclick=()=>{endRoute();setTool('note')};
-$('rect').onclick=()=>{if(!page)return;endRoute();if(!cur.scale){msg('Set the scale first, so the box can be drawn to size.');return}askBox()};
+$('rect').onclick=()=>{if(!page)return;endRoute();if(!cur.scale){msg('Set the scale first, so the box can be drawn to size.');return}pend=null;setTool('rect')};
 $('heads').onclick=()=>{const m=selected();if(!m)return;snap();m.heads=m.heads===2?1:2;save();ui();draw()};
-$('size').onclick=()=>selected()&&askBox(selected());$('txt').onclick=()=>selected()&&askNote(selected());
+$('size').onclick=()=>selected()&&askName(selected());$('txt').onclick=()=>selected()&&askNote(selected());
 $('turn').onclick=()=>{const m=selected();if(!m)return;snap();m.a=(m.a+Math.PI/2)%(2*Math.PI);save();ui();draw()};
 $('again').onclick=()=>{const{w,h,a,color,width,opacity}=selected();pend={w,h,a,color,width,opacity,text:''};setTool('rect')};
 $('done').onclick=()=>{endRoute();setTool('pan')};
@@ -304,7 +304,7 @@ $('exp').onclick=async()=>{if(!page)return;endRoute();setTool('pan');if(!cur.mar
 const pts=new Map(), at=e=>{const r=c.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}, toPage=p=>({x:(p.x-v.x)/v.s,y:(p.y-v.y)/v.s}), toScreen=q=>({x:q.x*v.s+v.x,y:q.y*v.s+v.y});
 const zoom=(p,f)=>{const s=Math.min(12,Math.max(.03,v.s*f));f=s/v.s;v.x=p.x-(p.x-v.x)*f;v.y=p.y-(p.y-v.y)*f;v.s=s};
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const setPt=(m,i,q)=>{if(m.type==='route')m.pts[i]=q;else if(m.type==='rect'){const o=corners(m)[i];m.x+=q.x-o.x;m.y+=q.y-o.y}else if(m.type==='note'){m.x=q.x;m.y=q.y}else if(i)[m.x2,m.y2]=[q.x,q.y];else[m.x1,m.y1]=[q.x,q.y]};
+const setPt=(m,i,q)=>{if(m.type==='route')m.pts[i]=q;else if(m.type==='rect')sizeBox(m,corners(m)[(i+2)%4],q,i===0||i===3?-1:1,i<2?-1:1);else if(m.type==='note'){m.x=q.x;m.y=q.y}else if(i)[m.x2,m.y2]=[q.x,q.y];else[m.x1,m.y1]=[q.x,q.y]};
 const segGap=(p,a,b)=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return gap(p,{x:a.x+t*dx,y:a.y+t*dy})};
 const near=(m,p)=>{const area=m.type==='rect'||m.type==='note', q=outline(m,ptsOf(m)).map(toScreen);
   if(area){let inn=true,sg=0;for(let i=1;i<q.length;i++){const a=q[i-1],b=q[i],z=Math.sign((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x));if(sg&&z&&z!==sg)inn=false;sg=sg||z}if(inn)return 8}      // items lying on a box win over the box
@@ -320,9 +320,9 @@ function grab(p){                                    // what an edit touch lande
 function pull(p,o){const m=selected();
   if(!drag.moved){if(gap(p,drag.from)<(drag.kind==='none'||drag.fresh?12:5))return;drag.moved=true;if(drag.kind!=='none')snap();o=drag.from;
     if(drag.kind==='mid'){m.pts.splice(drag.i,0,{x:0,y:0});drag.kind='pt'}}
-  if(drag.kind==='pt'){vi=drag.i;tip={x:p.x+drag.off.x,y:p.y+drag.off.y};setPt(m,vi,toPage(tip))}
+  if(drag.kind==='pt'){vi=drag.i;tip={x:p.x+drag.off.x,y:p.y+drag.off.y};setPt(m,vi,toPage(tip));if(m.type==='rect')boxDims(m)}
   else if(drag.kind==='rot'){const q=toPage(p);let a=Math.round(Math.atan2(q.y-m.y,q.x-m.x)*180/Math.PI);const n=Math.round(a/90)*90;if(Math.abs(a-n)<4)a=n;m.a=a*Math.PI/180;msg('Angle '+(((-a%360)+360)%360)+'\u00b0')}
-  else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;ptsOf(m).map(q=>({x:q.x+dx,y:q.y+dy})).forEach((q,i)=>setPt(m,i,q))}
+  else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;if(m.type==='rect'){m.x+=dx;m.y+=dy}else ptsOf(m).map(q=>({x:q.x+dx,y:q.y+dy})).forEach((q,i)=>setPt(m,i,q))}
   else{v.x+=p.x-o.x;v.y+=p.y-o.y}}
 c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;c.setPointerCapture(e.pointerId);const p=at(e);pts.set(e.pointerId,p);
   if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}live=tip=drag=null;ui()}
@@ -333,12 +333,14 @@ c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;c.setPo
 c.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const p=at(e);
   if(pts.size===2){const q=[...pts].find(([i])=>i!==e.pointerId)[1];v.x+=(p.x-o.x)/2;v.y+=(p.y-o.y)/2;zoom({x:(p.x+q.x)/2,y:(p.y+q.y)/2},gap(p,q)/Math.max(1,gap(o,q)))}
   else if(drag)pull(p,o);
-  else if(live){live=toPage(p);tip=p}
+  else if(live){live=toPage(p);tip=p;if(tool==='rect'&&start)boxDims(sizeBox({a:0},start,live))}
   else if(pts.size===1&&tool==='pan'){v.x+=p.x-o.x;v.y+=p.y-o.y}
   pts.set(e.pointerId,p);draw()};
 function place(q){
   if(tool==='route'){let o=openRoute();if(o&&dist([o.pts.at(-1),q])*v.s<=6)return;snap();if(!o)cur.marks.push(o={id:uid(),type:'route',pts:[],...style(),open:true});o.pts.push(q);save();return}
-  if(tool==='rect'){if(!pend)return;snap();const m={id:uid(),type:'rect',...style(),...pend,x:q.x,y:q.y};cur.marks.push(m);pend=null;save();pickNew(m);return}
+  if(tool==='rect'){if(!pend&&!start){start=q;hint();return}
+    if(!pend&&dist([start,q])*v.s<=8)return;
+    snap();const m={id:uid(),type:'rect',text:'',...style(),...(pend?{...pend,x:q.x,y:q.y}:sizeBox({a:0},start,q))};cur.marks.push(m);pend=null;save();pickNew(m);return}
   if(tool==='note'){askNote(null,q);return}
   if(!start){start=q;hint();return}
   if(dist([start,q])*v.s<=8)return;
