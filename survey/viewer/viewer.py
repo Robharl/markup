@@ -3,7 +3,8 @@ Shows the surveys unpacked in "Annotated photos" in the browser, on this laptop 
 import http.server, json, mimetypes, os, re, secrets, socketserver, sys, threading, time, urllib.parse, webbrowser
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(HERE))   # the Annotated photos folder
+_arg = [x for x in sys.argv[1:] if not x.startswith('--')]
+ROOT = os.path.abspath(_arg[0]) if _arg else os.path.dirname(os.path.dirname(HERE))   # the Annotated photos folder
 KEY = secrets.token_hex(12)                    # only the page this program opens can talk to it
 APP = {'viewer.html', 'points.js', 'pdf.min.js', 'pdf.worker.min.js'}
 MIME = {'.js': 'text/javascript', '.mov': 'video/mp4', '.mp4': 'video/mp4', '.heic': 'image/heic'}
