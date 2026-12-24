@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Photo survey viewer</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font:15px Arial,sans-serif;background:#1c2430;color:#fff;-webkit-user-select:none;user-select:none}
+body{display:flex;flex-direction:column}
+header{display:flex;gap:10px;align-items:center;padding:8px 12px}header button,header select{font:15px Arial;padding:8px 12px;border:0;border-radius:8px;background:#36435a;color:#fff}header select{max-width:44vw}
+#info{color:#aab1bb;flex:1}#main{flex:1;display:flex;min-height:0}#side{width:290px;overflow:auto;background:#f2f2f2;color:#222;padding:8px}
+#stage{flex:1;position:relative;min-width:0;background:#8d939c;overflow:hidden}#c{position:absolute;inset:0;width:100%;height:100%}
+.pt{display:block;width:100%;text-align:left;font:14px/1.35 Arial;padding:8px;margin-bottom:6px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#222;cursor:pointer}.pt.on{border:2px solid #c00000}.pt b{display:inline-block;min-width:24px;padding:2px 4px;border-radius:12px;color:#fff;text-align:center;margin-right:6px}.pt img{width:100%;height:120px;object-fit:cover;border-radius:4px;margin-top:6px;display:block}
+#note{position:absolute;left:12px;top:12px;background:#1c2430;padding:10px 12px;border-radius:8px;z-index:3}#note:empty{display:none}
+/* below: the phone app's own points styling */
+#bar{position:absolute;top:0;left:0;right:0;z-index:5;background:#f2f2f2;border-bottom:1px solid #bbb;padding:5px 6px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+:is(#bar,#sheet,#gbar,#pe,#cm) button,:is(#bar,#sheet,#gbar,#pe,#cm) .btn{font:15px Arial;padding:8px 11px;border:1px solid #888;border-radius:6px;background:#fff;color:#222;display:inline-block;cursor:pointer}
+:is(#bar,#sheet,#gbar,#pe,#cm) button.on{background:#c00000;color:#fff;border-color:#800}
+:is(#bar,#sheet,#gbar,#pe,#cm) button.danger{color:#b00000;border-color:#b00000}
+#pmt{font-size:13px;color:#555;margin-left:4px}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:8;background:#fff;border-top:2px solid #c00000;border-radius:12px 12px 0 0;max-height:78vh;overflow:auto;padding:10px 12px 14px;display:none;box-shadow:0 -4px 16px rgba(0,0,0,.25);-webkit-user-select:text;user-select:text}
+#sheet h3{margin:0;font-size:17px}
+#sheet .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+#ph{width:100%;max-height:36vh;object-fit:contain;background:#eee;border-radius:6px;display:none}
+#ph.big{position:fixed;left:0;top:0;width:100vw;height:100vh;max-height:none;z-index:20;background:#000}
+#ptxt{width:100%;box-sizing:border-box;height:90px;font:16px Arial;padding:8px;border:1px solid #999;border-radius:6px}
+#file{display:none}
+#gbar{position:fixed;left:0;right:0;bottom:0;z-index:7;background:#fff;border-top:2px solid #0066ff;padding:8px;display:none;flex-wrap:wrap;gap:6px;align-items:center;box-shadow:0 -3px 12px rgba(0,0,0,.2)}
+#gbar button{padding:8px 9px}
+#pe{display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:32;background:#111;flex-direction:column;-webkit-user-select:none;user-select:none}
+#pbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px;background:#f2f2f2}
+#pcw{flex:1;min-height:0;position:relative;overflow:hidden}
+#pc{position:absolute;left:0;top:0;touch-action:none}
+#pl{background:#fff;max-height:38vh;overflow:auto;padding:6px 8px;-webkit-user-select:text;user-select:text}
+.drow{display:flex;gap:8px;align-items:center;margin:5px 0}
+.lh{font-weight:bold;font-size:13px;color:#444;margin:8px 0 0}
+.drow.nrow .num{background:#f90;border-radius:6px;min-width:34px}
+.drow.nrow.sel .num{background:#ee0}
+.drow textarea{flex:1;font:16px Arial;padding:8px;border:1px solid #999;border-radius:6px;min-width:0;height:48px;resize:none}
+#cm{display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:31;background:#111;flex-direction:column}
+#cbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px;background:#f2f2f2}
+#cfile{display:none}
+.krow{flex-direction:column;align-items:stretch;gap:4px;border-bottom:1px solid #ddd;padding-bottom:6px}.krow .l{display:flex;gap:8px;align-items:center}.krow .l input{flex:1;min-width:0}
+#cbar select{font-size:15px;padding:7px;max-width:150px}
+#cw{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;background:#222}
+#cstage{position:absolute;left:0;top:0;transform-origin:0 0}
+#cstage img{position:absolute;left:0;top:0;max-width:none;transform-origin:0 0;pointer-events:none;-webkit-user-drag:none}
+#csvg{position:absolute;left:0;top:0;overflow:visible;pointer-events:none;z-index:9999}
+#cl{background:#fff;max-height:34vh;overflow:auto;padding:6px 8px;-webkit-user-select:text;user-select:text}
+.krow{flex-wrap:wrap}.krow .num{background:#6a5acd;color:#fff;border-radius:6px;min-width:34px}.krow.sel .num{background:#ee0;color:#000}
+.krow small{font-size:12px;color:#555;flex:1;min-width:120px}.krow select{font-size:14px;padding:5px;max-width:130px}
+.drow .num{min-width:26px;height:26px;border-radius:13px;background:#0cc;color:#000;font-weight:bold;display:flex;align-items:center;justify-content:center}
+.drow.sel .num{background:#ee0}
+.drow input{flex:1;font:16px Arial;padding:8px;border:1px solid #999;border-radius:6px;min-width:0}
+#cpy{display:none;position:fixed;left:6px;top:52px;z-index:9;width:min(420px,92vw);height:160px;background:#fff;color:#222;margin:0}
+/* points mode sits inside the shell: undo the shell's own button and row styling, keep clear of the notch and home bar */
+:is(#bar,#sheet,#gbar,#pe,#cm){color:#222;font:15px Arial,sans-serif}
+:is(#bar,#sheet,#gbar,#pe,#cm) button{min-height:0;flex:none}#sheet h3{flex:none}
+#sheet{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#gbar{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+#pe,#cm{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}:is(.drow,#sheet) :is(input,textarea){margin:0;background:#fff;color:#222}
+#sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
+#cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
+body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
+#list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
+
+/* view only: nothing that edits is shown */
+#bar,#gbar,#cpy,#lblPhoto,#bRmPhoto,#lblVid,#bRmVid,#bSm,#bBg,#szl,#bArrow,#bDel,#peLine,#peNote,#pePan,#peUndo,#peMsg,#lblDet,#cPar,#cMv,#cAuto,#up{display:none!important}
+#pl button,#cl .l>button[aria-label],#cl select{display:none}
+#cv{display:block!important;cursor:grab}#sheet{left:auto;right:0;top:0;bottom:0;width:min(520px,42vw);max-height:none;border-top:0;border-left:3px solid #c00000;border-radius:0}
+#ph{max-height:55vh;cursor:zoom-in}#lensSel{pointer-events:none;appearance:none;border:0;background:none;color:#222}#vid{max-height:45vh!important}#winvid{margin:6px 0}
+#cMsg{display:inline!important}
+</style></head><body>
+<header><select id="pick" aria-label="Survey"></select><button id="fit">Fit plan</button><button id="folder">Open folder</button><button id="again">Refresh list</button><span id="info"></span><span style="color:#7ddc98">View only</span></header>
+<div id="main"><div id="side"></div><div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
+ <button id="bMark" class="on">Add</button>
+ <button id="bPan">Pan</button>
+ <button id="bSel">Select</button>
+ <button id="bList">List</button>
+ <button id="bReset">Reset sizes</button>
+ <button id="bBlank">Blank points</button> <button id="bBlankX" style="display:none">Close blanks</button>
+ <span id="sync" style="font-size:13px;color:#b36b00;font-weight:bold"></span><span id="pmt">Tap the plan to add a point.</span>
+</div><div id="note"></div></div></div>
+<div id="sab"></div>
+<textarea id="cpy" readonly></textarea>
+<div id="pe"><div id="pbar"><button id="peDone">Done</button><button id="peLine" class="on">Add line</button><button id="peNote">Add note</button><button id="pePan">Pan</button><button id="peUndo">Undo</button><button id="peFit">Fit</button><button id="peShD" class="on">Dims</button><button id="peShN" class="on">Notes</button><span id="peMsg" style="font-size:13px;color:#555"></span></div><div id="pcw"><canvas id="pc"></canvas></div><div id="pl"></div></div>
+<div id="cm"><div id="cbar"><button id="cDone">Done</button><button id="lblDet">Add detail photo</button><input id="cfile" type="file" accept="image/*" multiple><select id="cPar" aria-label="Attach new photo to"></select><button id="cFit">Fit</button><button id="cBox" class="on">Boxes</button><button id="cMv">Move box</button><button id="cAuto">Auto-place</button><span id="cMsg" style="font-size:13px;color:#555"></span></div><div id="cw"><div id="cstage"></div></div><svg id="csvg" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg><div id="cl"></div></div>
+<div id="gbar"><span id="gcount"></span> <button id="gSm">Smaller</button><button id="gBg">Bigger</button><button id="g300">300 mm</button><button id="gArrow">Arrow on/off</button><button id="gMove">Move group</button><button id="gDel" class="danger">Delete</button><button id="gDone">Done</button></div>
+<div id="sheet">
+ <div class="row" style="justify-content:space-between;margin-top:0"><h3 id="sh">Point</h3><button id="bClose">Close</button></div>
+ <img id="ph" alt="">
+ <div id="exl" style="font-size:12px;color:#555;margin:2px 0"></div>
+ <div class="row" style="margin-top:2px"><label for="lensSel" style="font-size:13px">Lens used:</label> <select id="lensSel" style="font-size:15px;padding:6px"><option value="">not set</option><option>Ultra-wide 0.5x (about 13 mm equiv)</option><option>Main 1x (about 24 mm equiv)</option><option>2x (about 48 mm equiv)</option><option>Telephoto 4x (about 100 mm equiv)</option><option>Telephoto 8x (about 200 mm equiv)</option></select></div>
+ <div class="row">
+  <button id="lblPhoto">Take / choose photo</button>
+  <input id="file" type="file" accept="image/*">
+  <button id="bRmPhoto">Remove photo</button>
+  <button id="bEdit">Zoom / dimension lines</button>
+  <button id="bComp">Detail photos</button>
+  <span id="up" style="font-size:13px;color:#555"></span>
+ </div>
+ <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
+ <video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
+ <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
+ <div class="row">
+  <button id="bSm">Smaller</button><span id="szl" style="min-width:64px;text-align:center"></span><button id="bBg">Bigger</button>
+  <button id="bArrow">Arrow on/off</button>
+  <button id="bDel" class="danger">Delete point</button>
+ </div>
+</div>
+
+<script type="module">
+/* laptop viewer shell: draws the saved plan, reads the survey folder through viewer.py, never writes */
+import * as Pts from './points.js';
+import * as pdfjs from './pdf.min.js';
+pdfjs.GlobalWorkerOptions.workerSrc='pdf.worker.min.js';
+const $=i=>document.getElementById(i),KEY=new URLSearchParams(location.search).get('k')||'',api=(p,o)=>fetch(p+(p.includes('?')?'&':'?')+'k='+KEY,o).then(r=>{if(!r.ok)throw Error('the viewer program answered '+r.status);return r});
+const file=(s,f)=>'survey/'+encodeURIComponent(s)+'/'+f.split('/').map(encodeURIComponent).join('/')+'?k='+KEY;
+const c=$('c'),g=c.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2),v={s:1,x:0,y:0};
+let W=1,H=1,page,base,hi,task,timer,seq=0,cur=null,info=null;
+const say=t=>$('note').textContent=t||'';
+function draw(){g.setTransform(1,0,0,1,0,0);g.fillStyle='#8d939c';g.fillRect(0,0,c.width,c.height);if(!base)return;
+  g.setTransform(dpr*v.s,0,0,dpr*v.s,dpr*v.x,dpr*v.y);g.fillStyle='#fff';g.fillRect(0,0,W,H);g.imageSmoothingQuality='high';g.drawImage(base,0,0,W,H);if(hi)g.drawImage(hi.c,hi.x,hi.y,hi.w,hi.h);Pts.paint(false)}
+function sharpen(){clearTimeout(timer);if(!page)return;timer=setTimeout(async()=>{task?.cancel();const id=++seq,p=page,k=v.s*dpr,cv=document.createElement('canvas');
+  const x0=Math.max(0,-v.x/v.s),y0=Math.max(0,-v.y/v.s),x1=Math.min(W,(c.width/dpr-v.x)/v.s),y1=Math.min(H,(c.height/dpr-v.y)/v.s);if(x1<=x0||y1<=y0)return;cv.width=Math.ceil((x1-x0)*k);cv.height=Math.ceil((y1-y0)*k);
+  try{const t=task=p.render({canvasContext:cv.getContext('2d'),viewport:p.getViewport({scale:k,offsetX:-x0*k,offsetY:-y0*k})});await t.promise;if(id!==seq||p!==page)return;hi={c:cv,x:x0,y:y0,w:cv.width/k,h:cv.height/k};draw()}catch(e){if(e.name!=='RenderingCancelledException')say('Drawing problem: '+e.message)}},200)}
+function size(){const r=$('stage').getBoundingClientRect();c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr);draw();sharpen()}
+function fit(){const w=c.width/dpr,h=c.height/dpr;v.s=Math.min(w/W,h/H);v.x=(w-W*v.s)/2;v.y=(h-H*v.s)/2;draw();sharpen()}
+Pts.init({readonly:true,g,v,dpr,get:async()=>null,put:async()=>{},del:async()=>{},rect:()=>$('stage').getBoundingClientRect(),
+  range:async()=>info.files.map(f=>({id:cur.id+'/'+f.id,url:file(cur.id,f.path)})),
+  view(s,x,y){const m=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(m)sharpen()}});
+async function openSurvey(name){
+  say('Opening '+name+'...');$('side').textContent='';Pts.shut();page=base=hi=null;
+  try{info=await(await api('info?s='+encodeURIComponent(name))).json();const d=info.data;
+    const doc=await pdfjs.getDocument({url:file(name,info.plan),standardFontDataUrl:new URL('fonts/',location.href).href}).promise,p=await doc.getPage(1),vp=p.getViewport({scale:1});W=vp.width;H=vp.height;
+    const k=3200/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
+    cur={id:name,points:d.points,scale:d.scale};await Pts.open(cur,W,H);base=b;page=p;fit();say('');document.title=d.name+' - Photo survey viewer';
+    $('info').textContent=d.points.length+' points, saved '+new Date(d.saved).toLocaleString();side(name)}
+  catch(e){say('Could not open '+name+': '+e.message)}}
+function side(name){$('side').replaceChildren(...Pts.list().map(p=>{const b=document.createElement('button'),n=document.createElement('b');b.className='pt';b.dataset.id=p.id;n.textContent=p.n;n.style.background=Pts.col(p);
+  const ex=[p.dims.length&&p.dims.length+' dim'+(p.dims.length>1?'s':''),p.notes.length&&p.notes.length+' note'+(p.notes.length>1?'s':''),p.kids.length&&p.kids.length+' detail'+(p.kids.length>1?'s':''),p.vlocal&&'video'].filter(Boolean).join(', ');
+  b.append(n,p.text||(p.local||p.vlocal?'':'(blank)'));if(ex){const s=document.createElement('div');s.textContent=ex;s.style.color='#666';b.append(s)}
+  if(p.local){const i=new Image();i.loading='lazy';i.src=p.local;b.append(i)}b.onclick=()=>Pts.openPoint(p.id);return b}))}
+/* the open point: mark it in the list, and offer the clip to Windows (iPhone clips do not always play in a browser) */
+const win=document.createElement('button');win.id='winvid';win.textContent='Open video in Windows';$('vid').after(win);
+const shown=()=>{const n=+($('sh').textContent.match(/\d+/)||[0])[0],p=$('sheet').style.display==='block'&&Pts.list().find(q=>q.n===n);win.style.display=p&&p.vlocal?'':'none';win.onclick=()=>{const f=info.files.find(f=>f.id===p.id+'|v');api('open?s='+encodeURIComponent(cur.id)+'&f='+encodeURIComponent(f.path),{method:'POST'}).catch(e=>say(e.message))};
+  for(const b of document.querySelectorAll('.pt'))b.classList.toggle('on',!!p&&b.dataset.id===p.id)};
+new MutationObserver(shown).observe($('sheet'),{attributes:true,attributeFilter:['style']});new MutationObserver(shown).observe($('sh'),{childList:true});
+for(const id of['ptxt','pl','cl'])new MutationObserver(()=>{for(const t of $(id).querySelectorAll('input,textarea'))t.readOnly=true}).observe($(id),{childList:true});$('ptxt').readOnly=true;$('ptxt').placeholder='No notes';
+$('bEdit').title='Zoom in on the photo with its lines and notes';
+addEventListener('keydown',e=>{if(e.key==='Escape')($('cm').style.display==='flex'?$('cDone'):$('pe').style.display==='flex'?$('peDone'):$('bClose')).click()});
+async function list(keep){const L=await(await api('list')).json();$('pick').replaceChildren(...L.map(s=>new Option(s,s)));if(!L.length){say('No surveys found yet. Save one from the phone app and wait for it to be unpacked.');return}
+  if(keep&&L.includes(keep))$('pick').value=keep;else openSurvey(L[0])}
+$('pick').onchange=e=>openSurvey(e.target.value);$('fit').onclick=()=>base&&fit();$('again').onclick=()=>list(cur?.id).catch(e=>say(e.message));
+$('folder').onclick=()=>cur&&api('open?s='+encodeURIComponent(cur.id),{method:'POST'}).catch(e=>say(e.message));
+new ResizeObserver(size).observe($('stage'));setInterval(()=>api('ping').catch(()=>say('The viewer program has stopped. Start it again from the Annotated photos folder.')),20000);
+list().catch(e=>say('Could not read the surveys: '+e.message));
+</script></body></html>
