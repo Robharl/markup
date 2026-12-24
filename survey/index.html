@@ -91,7 +91,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 </style></head><body>
 <header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
- <button id="bMark" class="on">Add</button>
+ <button id="bMark" class="on">Add/Edit</button>
  <button id="bPan">Pan</button>
  <button id="bSel">Select</button>
  <button id="bList">List</button>
@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 12', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 13', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
