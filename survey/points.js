@@ -22,7 +22,7 @@ function say(t){$('pmt').textContent=t}
 // ---------- storage: point data in the project record, photos and clips as blobs, all on this phone ----------
 const urls=new Map();
 const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''}))});
-const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}))});
+const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...(k.exif?{exif:k.exif}:{}),...kd(k)}))});
 const bad=e=>{$('sync').textContent='NOT SAVED: '+(e&&(e.message||e.name)||'storage error')};
 const key=id=>cur.id+'/'+id, okey=id=>'o/'+cur.id+'/'+id;           // working copy, and the original as the camera gave it
 async function idbPut(id,blob,orig){try{await S.put('blob',{id:(orig?okey:key)(id),blob:new Blob([await blob.arrayBuffer()],{type:blob.type||'image/jpeg'})});return true}catch(e){bad(e);throw e}}
@@ -216,7 +216,8 @@ function fillPhoto(){
  $('bRmPhoto').style.display=u?'inline-block':'none';$('bComp').style.display=u?'inline-block':'none';{const n=(p.kids||[]).length,m=(p.kids||[]).filter(k=>k.st==='unplaced').length;$('bComp').textContent='Detail photos'+(n?' ('+n+(m?', '+m+' not placed':'')+')':'')}$('bEdit').style.display=u?'inline-block':'none';
  $('exl').textContent=u?exifLine(p.exif):'';$('lensSel').value=p.lens||'';$('lensSel').parentNode.style.display=u?'flex':'none';
 }
-function openSheet(id){listOff();
+let openedAt=0;
+function openSheet(id){listOff();openedAt=Date.now();
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
  $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
@@ -238,7 +239,11 @@ $('bDel').onclick=async()=>{const p=pins.get(openId);if(!p)return;
  const id=p.id;dropPoint(p);pins.delete(id);closeSheet();unpersist(id);compact()};
 $('bRmPhoto').onclick=async()=>{const p=pins.get(openId);if(!p)return;p.local=null;p.exif=null;dropQueued(p.id);$('up').textContent='';persist(p);fillPhoto();draw()};
 
-async function readExif(file){
+async function readExif(file){const x=await exifOf(file);if(x.err)x.added=stamp();return x}
+const stamp=(d=new Date())=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-')+' '+[d.getHours(),d.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':');
+/* which lens: the 35 mm figure less digital zoom gives the lens itself; the figure with zoom tells 2x and 8x */
+function lensOf(x){const f=x&&!x.err&&x.fl35;if(!f)return'';const b=f/Math.max(1,x.zoom||1),o=[...$('lensSel').options].map(q=>q.value);return o.find(v=>v.startsWith(b<18?'Ultra-wide':b>=85?(f>=180?'Telephoto 8x':'Telephoto 4x'):f>=40?'2x':'Main 1x'))||''}
+async function exifOf(file){
  try{const buf=await file.slice(0,262144).arrayBuffer(),v=new DataView(buf);
   if(v.getUint16(0)!==0xFFD8)return {err:'not a JPEG ('+(file.type||'unknown')+')'};
   let o=2,t=-1;while(o<v.byteLength-4){const m=v.getUint16(o);if(m===0xFFE1&&v.getUint32(o+4)===0x45786966){t=o+10;break}if((m&0xFF00)!==0xFF00)break;o+=2+v.getUint16(o+2)}
@@ -250,12 +255,12 @@ async function readExif(file){
     else if(ty===3)val=u16(p);else if(ty===4)val=u32(p);else if(ty===5||ty===10){const d=u32(p+4);val=d?(ty===10?v.getInt32(p,le):u32(p))/(ty===10?v.getInt32(p+4,le):d):0}
     out[tag]=val}return out}
   const a=ifd(u32(t+4)),x=a[0x8769]?ifd(a[0x8769]):{};
-  const r={make:a[0x010F],model:a[0x0110],orient:a[0x0112],lens:x[0xA434],fl:x[0x920A],fl35:x[0xA405],fn:x[0x829D],exp:x[0x829A],iso:x[0x8827],dt:x[0x9003],w:x[0xA002],h:x[0xA003],sd:x[0x9206]};
+  const r={make:a[0x010F],model:a[0x0110],orient:a[0x0112],lens:x[0xA434],fl:x[0x920A],fl35:x[0xA405],fn:x[0x829D],exp:x[0x829A],iso:x[0x8827],dt:x[0x9003],w:x[0xA002],h:x[0xA003],sd:x[0x9206],zoom:x[0xA404]};
   Object.keys(r).forEach(k=>{if(r[k]===undefined||r[k]===''||Number.isNaN(r[k]))delete r[k]});
   return (r.model||r.lens||r.fl)?r:{err:'no camera data in this file'}
  }catch(e){return {err:'could not read camera data'}}
 }
-function exifLine(x){if(!x)return '';if(x.err)return 'Camera data: '+x.err;
+function exifLine(x){if(!x)return '';if(x.err)return (x.added?'Added '+x.added+'. ':'')+'No camera data: the iPhone removes it from photos taken inside this app. Take it with the Camera app, then choose it from the photo library.';
  const b=[];if(x.model)b.push(x.model);if(x.lens)b.push(x.lens.replace(x.model||'~','').trim());
  if(x.fl)b.push(x.fl.toFixed(2).replace(/\.?0+$/,'')+' mm'+(x.fl35?' ('+x.fl35+' mm equiv)':''));
  if(x.fn)b.push('f/'+(+x.fn).toFixed(1));if(x.exp)b.push(x.exp<1?'1/'+Math.round(1/x.exp)+' s':x.exp+' s');if(x.iso)b.push('ISO '+x.iso);
@@ -268,7 +273,7 @@ $('lensSel').addEventListener('change',()=>{const p=pins.get(openId);if(!p)retur
 $('file').addEventListener('change',async e=>{
  const f=e.target.files[0];e.target.value='';const p=pins.get(openId);if(!f||!p)return;
  $('up').textContent='Preparing photo...';
- try{const ex=await readExif(f);const blob=await shrink(f,1600);if(ex&&!ex.err&&f._ow)Object.assign(ex,{ow:f._ow,oh:f._oh});p.exif=ex;
+ try{const ex=await readExif(f);const blob=await shrink(f,1600);if(ex&&!ex.err&&f._ow)Object.assign(ex,{ow:f._ow,oh:f._oh});p.exif=ex;p.lens=lensOf(ex);
   await idbPut(p.id,blob);await idbPut(p.id,f,true);p.local=localUrl(p.id,blob);persist(p);if(openId===p.id){fillPhoto();$('up').textContent='Photo saved.'}draw();navigator.storage?.persist?.();
  }catch(err){$('up').textContent='Photo failed: '+((err&&(err.message||err.code))||'error')}
 });
@@ -384,7 +389,7 @@ $('bEdit').onclick=()=>peOpen();$('peDone').onclick=peClose;$('peLine').onclick=
 $('peFit').onclick=()=>{if(ed){peFit();peDraw()}};
 $('peUndo').onclick=()=>{if(!ed)return;if(ed.pending){ed.pending=null;$('peMsg').textContent='Start cancelled.'}else if(ed.mode==='note'&&ed.p.notes.length){ed.p.notes.pop();ed.nsel=-1;peSave();peList()}else if(ed.p.dims.length){ed.p.dims.pop();ed.sel=-1;peSave();peList()}peDraw()};
 addEventListener('resize',()=>{if(ed)peResize()});
-$('ph').onclick=()=>{if($('ph').getAttribute('src'))peOpen()};
+$('ph').onclick=()=>{if($('ph').getAttribute('src')&&Date.now()-openedAt>400)peOpen()};   // the tap that opened the point must not also open its photo
 
 // ---------- composite: detail photos placed on their parent photo ----------
 function homog(src,dst){const A=[];for(let i=0;i<4;i++){const x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];A.push([x,y,1,0,0,0,-u*x,-u*y,u]);A.push([0,0,0,x,y,1,-v*x,-v*y,v])}
@@ -471,10 +476,11 @@ const cName=k=>k.name||('Detail '+(C.p.kids.indexOf(k)+1));
 const cClamp=v=>Math.min(Math.max(v,C.s0*.8),C.s0*150);
 function cOpen(){
  const p=pins.get(openId);if(!p)return;const u=(p.local||'');if(!u)return;
- p.kids=(p.kids||[]).map(k=>({id:k.id,asset:k.asset,local:k.local||null,pending:!!k.pending,full:k.full||'',parent:k.parent||'root',q:k.q.map(a=>[a[0],a[1]]),st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}));
+ p.kids=(p.kids||[]).map(k=>({id:k.id,asset:k.asset,local:k.local||null,pending:!!k.pending,full:k.full||'',parent:k.parent||'root',q:k.q.map(a=>[a[0],a[1]]),st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',exif:k.exif||null,...kd(k)}));
  C={p,els:new Map(),s:1,s0:1,ox:0,oy:0,sel:null,boxes:true,mv:false,ptr:new Map(),drag:null,tt:0,dirty:false,rw:0,rh:0,order:[],Hs:new Map(),busy:false};
  cst.innerHTML='';cst.appendChild(csvg);csvg.style.display='block';const r=new Image();r.draggable=false;
  r.onload=()=>{r.onload=null;if(!C||C.p!==p)return;C.rw=r.naturalWidth;C.rh=r.naturalHeight;r.style.width=C.rw+'px';r.style.height=C.rh+'px';cst.style.width=C.rw+'px';cst.style.height=C.rh+'px';cBuildEls();cFit();cList()};
+ if(!S.readonly)(async()=>{let n=0;for(const k of p.kids)if(!k.exif){const b=await original(p.id+'|'+k.id).catch(()=>null);if(b){const x=await exifOf(b);if(!x.err){k.exif=x;n++}}}if(n){persist(p);if(C&&C.p===p)cList()}})();
  C.rootUrl=u;r.src=u;cst.appendChild(r);C.root=r;$('cm').style.display='flex';$('cBox').classList.add('on');$('cMv').classList.remove('on');
  $('cMsg').textContent='Pinch to zoom. Detail photos fade in as you zoom.';
 }
@@ -534,7 +540,7 @@ function cList(){
   ps.onchange=()=>{k.parent=ps.value;k.st='unplaced';k.conf=0;k.q=cDefQ(k);C.dirty=true;cSaveSoon();cLayout();cView();cList()};
   row.addEventListener('click',e=>{if(e.target.tagName==='DIV'||e.target===n||e.target===st)cSelect(k.id)});
   const l1=document.createElement('div'),l2=document.createElement('div');l1.className='l';l2.className='l';const dm=document.createElement('button');dm.className='dmb';dm.textContent='Dims'+((k.dims&&k.dims.length)?' ('+k.dims.length+')':'')+((k.notes&&k.notes.length)?' +'+k.notes.length+'n':'');dm.onclick=()=>peOpen(k,C.p);
-  l1.append(n,inp,go,dm,del);l2.append(st,ps);row.append(l1,l2);L.appendChild(row)})}
+  l1.append(n,inp,go,dm,del);l2.append(st,ps);const xl=document.createElement('small');xl.textContent=k.exif?(k.exif.err?(k.exif.added?'Added '+k.exif.added+'. ':'')+'No camera data':[exifLine(k.exif),lensOf(k.exif)].filter(Boolean).join(' · ')):'';row.append(l1,l2,xl);L.appendChild(row)})}
 function cSelect(id,keep){C.sel=id;cParOpts();cView();if(!keep)cList();else[...$('cl').children].forEach(c=>c.classList.toggle('sel',c.dataset.k===id));
  const k=C.p.kids.find(x=>x.id===id);if(k){C.keepMsg=true;$('cMsg').textContent=k.st==='unplaced'?'Not placed: drag its yellow corners onto the area it shows on its parent photo, or ask Claude to place it.':'Drag a yellow corner to adjust.';setTimeout(()=>{C.keepMsg=false},4000)}}
 function cGo(k){const q=cQuad(k);if(!q)return;const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const r=cw.getBoundingClientRect();
@@ -589,7 +595,7 @@ $('cfile').addEventListener('change',async e=>{
  for(const f of fs){
   try{C.keepMsg=true;$('cMsg').textContent='Preparing photo '+(added+1)+' of '+fs.length+'...';
    const blob=await shrink(f,1600);const dim=await new Promise((res,rej)=>{const u=URL.createObjectURL(blob),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res({w:i.naturalWidth,h:i.naturalHeight})};i.onerror=()=>rej(new Error('read'));i.src=u});
-   const k={id:uid(),asset:'',full:'',parent:par,q:[],st:'unplaced',conf:0,w:dim.w,h:dim.h,name:''};
+   const k={id:uid(),exif:await readExif(f),parent:par,q:[],st:'unplaced',conf:0,w:dim.w,h:dim.h,name:''};
    const qk=p.id+'|'+k.id;await idbPut(qk,blob);await idbPut(qk,f,true);k.local=localUrl(qk,blob);
    if(C&&C.p===p){k.q=cDefQ(k)}else{k.q=[[.35,.35],[.65,.35],[.65,.5],[.35,.5]]}
    p.kids.push(k);nk.push(k);added++;persist(p);

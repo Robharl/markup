@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 11', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 12', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -504,7 +504,7 @@ async function saveProject(){
         const j=await withInfo(src,t,data);if(j)await add('Photos/'+file+'.jpg',j);else{await add('Photos/'+file+(src.type.includes('png')?'.png':src.type.includes('hei')?'.heic':'.bin'),src);await add('Photos/'+file+' copy.jpg',await withInfo(w,t,data)||w)}
         if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));await add('Marked up/'+file+' marked.jpg',await withInfo(m,t,data)||m)}};
       await photo(p.id,no,d,{project:name,point:d},txt,d.kids);
-      for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    ')];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
+      for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    '),...(k.exif&&!k.exif.err?['    Camera: '+Pts.exifLine(k.exif)]:[])];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
       if(Pts.hasVid(p)){const st=p.still&&await Pts.working(p.id+'|s'),l='  Video: '+(Pts.clipText(p.clip)||'clip')+(p.vlocal?'':'. Full clip: in the Camera app');txt.push(l);if(st)await add('Videos/'+no+' still.jpg',await withInfo(st,name+'\n'+txt[0]+'\n'+l,{project:name,point:d})||st)}
       const vid=p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
       notes.push(...txt)}
