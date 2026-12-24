@@ -1,0 +1,613 @@
+/* Photo points: the code of the claude.ai photo app (v22), moved here with its behaviour unchanged.
+   Only the storage (this phone instead of the Claude cloud) and the plan picture (drawn by the shell) differ.
+   Coordinates are plan pixels at 200 dpi, as in that app; K converts from PDF points. */
+export const K=200/72;
+let S,cur=null,PXM=200/25.4*10,DEF_R=.15*PXM;     // PXM = plan pixels per metre on site (1:100 until a scale is known); default dot = 300 mm on site
+export function setScale(){PXM=K/(cur?.scale?.m||.0254/72*100);DEF_R=.15*PXM}
+const rOf=p=>p.r||DEF_R;
+const isBlank=p=>!(p.asset||p.local||(p.text&&p.text.trim()));
+let showBlank=false,blankIdx=-1;let ed=null;const sel=new Set();let band=null;
+const LADDER=[100,150,200,300,450,600,900,1200];   // dot diameter, mm real
+const mm=p=>Math.round(2*rOf(p)/PXM*1000);
+const rFromMm=d=>d/2/1000*PXM;
+function step(p,dir){const c=mm(p);let n=c;if(dir>0){n=LADDER.find(v=>v>c+2)||LADDER[LADDER.length-1]}else{n=[...LADDER].reverse().find(v=>v<c-2)||LADDER[0]}p.r=rFromMm(n)}
+const $=id=>document.getElementById(id);
+const cv=$('cv');let cx;
+let W=0,H=0,scale=.2,ox=0,oy=0;
+let pins=new Map(),mode='add',openId=null,drag=null;
+const P=new Map();
+function say(t){$('pmt').textContent=t}
+
+// ---------- storage: point data in the project record, photos and clips as blobs, all on this phone ----------
+const urls=new Map();
+const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''}))});
+const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}))});
+const bad=e=>{$('sync').textContent='NOT SAVED: '+(e&&(e.message||e.name)||'storage error')};
+const key=id=>cur.id+'/'+id, okey=id=>'o/'+cur.id+'/'+id;           // working copy, and the original as the camera gave it
+async function idbPut(id,blob,orig){try{await S.put('blob',{id:(orig?okey:key)(id),blob:new Blob([await blob.arrayBuffer()],{type:blob.type||'image/jpeg'})});return true}catch(e){bad(e);throw e}}
+const original=async id=>(await S.get('blob',okey(id)))?.blob, working=async id=>(await S.get('blob',key(id)))?.blob;
+function localUrl(id,blob){let u=urls.get(id);if(u)URL.revokeObjectURL(u);u=URL.createObjectURL(blob);urls.set(id,u);return u}
+function dropQueued(id){for(const k of[key(id),okey(id)])S.del('blob',k).catch(bad);const u=urls.get(id);if(u){URL.revokeObjectURL(u);urls.delete(id)}}
+function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');(p.kids||[]).forEach(k=>dropQueued(p.id+'|'+k.id))}
+let saving=false;
+function persist(){if(saving||!cur)return;saving=true;const c=cur;queueMicrotask(()=>{saving=false;if(c!==cur)return;c.points=[...pins.values()].sort((a,b)=>a.n-b.n).map(plain);S.put('marks',c).then(()=>{$('sync').textContent=''},bad)})}
+const unpersist=persist;
+function countMsg(){say(pins.size?pins.size+' point'+(pins.size>1?'s':''):'Tap the plan to add a point.')}
+function compact(){const a=[...pins.values()].sort((x,y)=>x.n-y.n);a.forEach((p,i)=>{p.n=i+1});persist();countMsg();draw()}
+
+// ---------- links to the shell ----------
+export function init(shell){S=shell;cx=S.g}
+export async function open(c,w,h){
+ shut();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();pins=new Map();cur=c;W=w*K;H=h*K;setScale();
+ for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
+ for(const r of await S.range('blob',c.id+'/',c.id+'0')){const id=r.id.slice(c.id.length+1),[pid,kid]=id.split('|'),p=pins.get(pid);if(!p)continue;
+  if(!kid)p.local=localUrl(id,r.blob);else if(kid==='v')p.vlocal=localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=localUrl(id,r.blob)}}
+ await upgrade(c);setMode('add');countMsg()}
+export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
+export function start(){setMode('add');countMsg()}
+export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>(p.vlocal)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':'#1aa34a';
+export {plain,original,working,rOf,exifLine};
+/* points made in Survey 1 and 2: first photo becomes the point's photo, the others its detail photos */
+async function upgrade(c){if(!c.pins?.length)return;say('Converting points from the previous version...');
+ let n=pins.size;for(const o of c.pins){const id='p'+o.id,p={id,n:++n,x:o.x*K,y:o.y*K,ang:null,r:DEF_R,text:o.note||'',asset:'',dims:[],notes:[],kids:[]};
+  for(const [j,f] of o.photos.entries()){const rec=await S.get('photo',f.id);if(!rec)continue;const src=new Blob([rec.data],{type:rec.type}),sm=await shrink(src,1600),w=src._ow,h=src._oh;
+   const dims=f.dims.map(d=>({a:[d.x1/w,d.y1/h],b:[d.x2/w,d.y2/h],t:d.text||''})),kid=j?f.id:'',k=kid?id+'|'+kid:id;
+   await idbPut(k,sm);await idbPut(k,src,true);const u=localUrl(k,sm),z=Math.min(1,1600/Math.max(w,h));
+   if(j)p.kids.push({id:kid,parent:'root',q:[[.35,.35],[.65,.35],[.65,.5],[.35,.5]],st:'unplaced',conf:0,w:Math.round(w*z),h:Math.round(h*z),name:'',dims,notes:[],local:u});else Object.assign(p,{local:u,dims,exif:await readExif(src)})}
+  pins.set(id,p)}
+ const old=c.pins;c.points=list().map(plain);c.pins=[];await S.put('marks',c);for(const o of old)for(const f of o.photos)S.del('photo',f.id).catch(()=>{})}
+/* photo with its lines, notes and detail boxes drawn in, for the saved zip; uses the editor's drawing code */
+export function markedCopy(p,im,kids){const L=700/Math.max(im.width,im.height),w=im.width*L,h=im.height*L,out=Math.min(1,3000/Math.max(im.width,im.height))/L,c=document.createElement('canvas');c.width=Math.round(w*out);c.height=Math.round(h*out);
+ const keep=[ed,pcx,pdpr,pRect,showD,showN];try{pcx=c.getContext('2d');pdpr=out;pRect=()=>({width:w,height:h});showD=showN=true;ed={p:{dims:p.dims||[],notes:p.notes||[]},img:im,s:L,ox:0,oy:0,sel:-1,nsel:-1,pending:null};peDraw();
+  (kids||[]).forEach((k,i)=>{if(k.parent!=='root'||k.st==='unplaced')return;pcx.strokeStyle=pcx.fillStyle='#2ecc71';pcx.lineWidth=1;pcx.beginPath();k.q.forEach((a,j)=>j?pcx.lineTo(a[0]*w,a[1]*h):pcx.moveTo(a[0]*w,a[1]*h));pcx.closePath();pcx.stroke();pcx.font='bold 10px Arial';pcx.textAlign='left';pcx.textBaseline='top';pcx.lineWidth=2;pcx.strokeStyle='#000';pcx.strokeText('D'+(i+1),k.q[0][0]*w+3,k.q[0][1]*h+3);pcx.fillText('D'+(i+1),k.q[0][0]*w+3,k.q[0][1]*h+3)})}
+ finally{[ed,pcx,pdpr,pRect,showD,showN]=keep}return c}
+
+// ---------- drawing ----------
+const toImg=(sx,sy)=>({x:(sx-ox)/scale,y:(sy-oy)/scale});
+const toScr=p=>({x:p.x*scale+ox,y:p.y*scale+oy});
+function draw(){if(!cur)return;const r=S.rect();S.view(scale*K,ox-r.left,oy-r.top)}   // the shell draws the plan, then calls paint()
+export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S.v.x+r.left;oy=S.v.y+r.top;
+ cx.setTransform(S.dpr,0,0,S.dpr,-S.dpr*r.left,-S.dpr*r.top);cx.globalAlpha=locked?.45:1;
+ pins.forEach(p=>{
+  const s=toScr(p),R=Math.max(rOf(p)*scale,5),AL=R*.6;
+  if(p.ang!==null&&p.ang!==undefined){
+   const ex=s.x+Math.cos(p.ang)*(R+AL),ey=s.y+Math.sin(p.ang)*(R+AL);
+   const tint=col(p);cx.strokeStyle=tint;cx.fillStyle=tint;cx.lineWidth=Math.max(R*.25,1.5);cx.lineCap='round';
+   cx.beginPath();cx.moveTo(s.x+Math.cos(p.ang)*R,s.y+Math.sin(p.ang)*R);cx.lineTo(ex,ey);cx.stroke();
+   const a=p.ang,hl=R*.75;cx.beginPath();cx.moveTo(ex+Math.cos(a)*R*.3,ey+Math.sin(a)*R*.3);
+   cx.lineTo(ex-Math.cos(a-.5)*hl,ey-Math.sin(a-.5)*hl);cx.lineTo(ex-Math.cos(a+.5)*hl,ey-Math.sin(a+.5)*hl);cx.closePath();cx.fill();
+  }
+  if(showBlank&&isBlank(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
+  if(sel.has(p.id)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(5,R*.45),0,7);cx.lineWidth=3;cx.strokeStyle='#0066ff';cx.stroke()}
+  const col2=col(p);
+  cx.beginPath();cx.arc(s.x,s.y,R,0,7);cx.fillStyle=col2;cx.fill();
+  cx.lineWidth=Math.max(R*.15,1);cx.strokeStyle=p.pending?'#f0a000':'#fff';cx.stroke();
+  if(R>=7){cx.fillStyle='#fff';cx.font='bold '+Math.round(R*(p.n>99?.8:1.05))+'px Arial';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(p.n,s.x,s.y+R*.07)}
+ });
+if(band){cx.setLineDash([6,4]);cx.lineWidth=2;cx.strokeStyle='#0066ff';cx.fillStyle='rgba(0,102,255,.12)';const bx=Math.min(band.x0,band.x1),by=Math.min(band.y0,band.y1),bw=Math.abs(band.x1-band.x0),bh=Math.abs(band.y1-band.y0);cx.fillRect(bx,by,bw,bh);cx.strokeRect(bx,by,bw,bh);cx.setLineDash([])}
+ cx.globalAlpha=1;cx.textAlign='left';if(locked||!cur.scale)return;
+ const m=[10,5,2,1,.5].find(q=>q*PXM*scale<innerWidth*.6)||.5,L=m*PXM*scale,y=r.bottom-$('sab').offsetHeight;cx.fillStyle='rgba(255,255,255,.9)';cx.fillRect(8,y-34,L+20,26);
+ cx.strokeStyle='#000';cx.lineWidth=3;cx.lineCap='butt';cx.beginPath();cx.moveTo(16,y-20);cx.lineTo(16+L,y-20);cx.stroke();
+ cx.fillStyle='#000';cx.font='12px Arial';cx.textBaseline='alphabetic';cx.fillText(m+' m',18,y-24);
+}
+
+// ---------- hit testing ----------
+function hit(sx,sy){
+ let best=null,bd=1e9;
+ pins.forEach(p=>{const s=toScr(p),R=Math.max(rOf(p)*scale,5),AL=R*.6;
+  const dd=Math.hypot(sx-s.x,sy-s.y);
+  if(p.ang!==null&&p.ang!==undefined){const ex=s.x+Math.cos(p.ang)*(R+AL+R*.15),ey=s.y+Math.sin(p.ang)*(R+AL+R*.15);
+   const dt=Math.hypot(sx-ex,sy-ey);
+   if(dt<=Math.max(R*.8,12)&&dt<dd&&dt<bd){best={p,part:'tip'};bd=dt}}
+  if(dd<=Math.max(R+3,13)&&dd<bd){best={p,part:'dot'};bd=dd}});
+ return best;
+}
+
+// in Select mode a touch on a dot always beats a neighbour's arrow tip; selected dots win over others
+function hitSelectMode(sx,sy){
+ let best=null,bd=1e9;
+ [true,false].forEach(wantSel=>{if(best)return;pins.forEach(p=>{if(sel.has(p.id)!==wantSel)return;const s=toScr(p),R=Math.max(rOf(p)*scale,5),d=Math.hypot(sx-s.x,sy-s.y);if(d<=Math.max(R+6,18)&&d<bd){best={p,part:'dot'};bd=d}})});
+ return best||hit(sx,sy);
+}
+let gMove=false;
+// ---------- pointer ----------
+cv.addEventListener('pointerdown',e=>{
+ cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(P.size>1){drag={kind:'pinch'};return}
+if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e.clientY,moved:0};return}
+ const h=mode==='select'?hitSelectMode(e.clientX,e.clientY):hit(e.clientX,e.clientY);
+ if(mode==='select'){
+  if(h){const inSel=sel.has(h.p.id);
+   drag=(h.part==='tip'&&inSel)?{kind:'gtip',p:h.p,sx:e.clientX,sy:e.clientY,moved:0}
+       :inSel?{kind:'gdrag',p:h.p,sx:e.clientX,sy:e.clientY,moved:0}
+       :{kind:'seltap',p:h.p,sx:e.clientX,sy:e.clientY,moved:0}}
+  else drag={kind:'band',sx:e.clientX,sy:e.clientY,moved:0};
+  return}
+ drag=h?{kind:h.part,p:h.p,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
+});
+cv.addEventListener('pointermove',e=>{
+ if(!P.has(e.pointerId)||!drag)return;
+ const o=P.get(e.pointerId),nx=e.clientX,ny=e.clientY;
+ if(drag.kind==='pinch'&&P.size==2){
+  const old=[...P.values()].map(q=>({...q}));P.set(e.pointerId,{x:nx,y:ny});const b=[...P.values()];
+  const d0=Math.hypot(old[0].x-old[1].x,old[0].y-old[1].y),d1=Math.hypot(b[0].x-b[1].x,b[0].y-b[1].y);
+  const c0={x:(old[0].x+old[1].x)/2,y:(old[0].y+old[1].y)/2},c1={x:(b[0].x+b[1].x)/2,y:(b[0].y+b[1].y)/2};
+  const ip=toImg(c0.x,c0.y);scale=Math.min(Math.max(scale*d1/d0,.02),4);ox=c1.x-ip.x*scale;oy=c1.y-ip.y*scale;draw();return}
+ P.set(e.pointerId,{x:nx,y:ny});
+ drag.moved=Math.hypot(nx-drag.sx,ny-drag.sy);
+if(drag.kind==='band'){if(drag.moved>10){band={x0:drag.sx,y0:drag.sy,x1:nx,y1:ny};draw()}return}
+ if(drag.kind==='gdrag'){if(drag.moved>10){const dx=(nx-o.x)/scale,dy=(ny-o.y)/scale;sel.forEach(id=>{const q=pins.get(id);if(q){q.x+=dx;q.y+=dy}});drag.dragged=true;draw()}return}
+ if(drag.kind==='gtip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;const off=Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2;const a=off?null:Math.atan2(dy,dx);sel.forEach(id=>{const q=pins.get(id);if(q)q.ang=a});drag.changed=true;draw();return}
+ if(drag.kind==='seltap')return;
+ if(drag.kind==='bg'){if(mode==='pan'||drag.moved>10){ox+=nx-o.x;oy+=ny-o.y;draw()}}
+ else if(drag.kind==='dot'){if(drag.moved>10){const q=toImg(nx,ny);drag.p.x=q.x;drag.p.y=q.y;drag.dragged=true;draw()}}
+ else if(drag.kind==='tip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;
+  if(Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2){drag.p.ang=null}else{drag.p.ang=Math.atan2(dy,dx)}drag.changed=true;draw()}
+});
+function up(e){
+ if(!P.has(e.pointerId))return;P.delete(e.pointerId);
+ if(!drag)return;
+ if(drag.kind==='pinch'){if(P.size==0)drag=null;return}
+ const d=drag;drag=null;
+if(d.kind==='band'){
+  if(d.moved>10&&band){const x0=Math.min(band.x0,band.x1),x1=Math.max(band.x0,band.x1),y0=Math.min(band.y0,band.y1),y1=Math.max(band.y0,band.y1);
+   sel.clear();pins.forEach(p=>{const s=toScr(p);if(s.x>=x0&&s.x<=x1&&s.y>=y0&&s.y<=y1)sel.add(p.id)})}
+  else if(e.type==='pointerup')sel.clear();
+  band=null;selUi();return}
+ if(d.kind==='seltap'){if(d.moved<=10&&e.type==='pointerup'){sel.add(d.p.id)}selUi();return}
+ if(d.kind==='gdrag'){if(d.dragged){sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)})}else if(e.type==='pointerup'&&d.p){sel.delete(d.p.id)}selUi();return}
+ if(d.kind==='gtip'){if(d.changed)sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)});selUi();return}
+ if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup')addPin(e.clientX,e.clientY);
+ else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup')openSheet(d.p.id)}
+ else if(d.kind==='tip'&&d.changed){persist(d.p)}
+}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();const ip=toImg(e.clientX,e.clientY);scale=Math.min(Math.max(scale*Math.exp(-e.deltaY*.0015),.02),4);ox=e.clientX-ip.x*scale;oy=e.clientY-ip.y*scale;draw()},{passive:false});
+
+// ---------- points ----------
+function addPin(sx,sy){
+ const q=toImg(sx,sy);if(q.x<0||q.y<0||q.x>W||q.y>H){say('Tap on the plan to add a point.');return}let n=0;pins.forEach(p=>{if(p.n>n)n=p.n});
+ const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+ let prev=null;pins.forEach(o=>{if(!prev||o.n>prev.n)prev=o});   // new point copies size and arrow (on/off and direction) from the previous one
+ const p={id,n:n+1,x:q.x,y:q.y,ang:prev?(prev.ang===undefined?-Math.PI/2:prev.ang):-Math.PI/2,r:prev?rOf(prev):DEF_R,text:'',asset:''};
+ pins.set(id,p);persist(p);countMsg();draw();openSheet(id);
+}
+// ---------- sheet ----------
+function fillVid(){const p=pins.get(openId),v=$('vid');if(!p){v.style.display='none';return}
+ const u=p.vlocal||'';
+ if(u){if(v.getAttribute('data-u')!==u){v.setAttribute('data-u',u);v.src=u}v.style.display='block';$('bRmVid').style.display='';$('lblVid').textContent='Replace video';$('vmsg').textContent=''}
+ else{v.pause();v.removeAttribute('src');v.removeAttribute('data-u');v.load();v.style.display='none';$('bRmVid').style.display='none';$('lblVid').textContent='Add short video'}}
+const VMAX=31*1024*1024;
+$('vfile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';const p=pins.get(openId);if(!f||!p)return;
+ if(f.size>VMAX){$('vmsg').textContent='Too big ('+(f.size/1048576).toFixed(0)+' MB, limit 31 MB). Record a shorter clip, about 15 seconds.';return}
+ const id=p.id+'|v';$('vmsg').textContent='Saving video...';try{await idbPut(id,f)}catch(e){$('vmsg').textContent='NOT SAVED: '+e.message;return}p.vlocal=localUrl(id,f);persist(p);if(openId===p.id)fillVid();draw()});
+$('bRmVid').onclick=async()=>{const p=pins.get(openId);if(!p)return;p.vlocal=null;dropQueued(p.id+'|v');persist(p);fillVid();draw()};
+function fillPhoto(){
+ const p=pins.get(openId);if(!p)return;const im=$('ph');
+ const u=(p.local||'');
+ if(u){if(im.getAttribute('src')!==u)im.src=u;im.style.display='block'}else{im.removeAttribute('src');im.style.display='none'}
+ $('bRmPhoto').style.display=u?'inline-block':'none';$('bComp').style.display=u?'inline-block':'none';{const n=(p.kids||[]).length,m=(p.kids||[]).filter(k=>k.st==='unplaced').length;$('bComp').textContent='Detail photos'+(n?' ('+n+(m?', '+m+' not placed':'')+')':'')}$('bEdit').style.display=u?'inline-block':'none';
+ $('exl').textContent=u?exifLine(p.exif):'';$('lensSel').value=p.lens||'';$('lensSel').parentNode.style.display=u?'flex':'none';
+}
+function openSheet(id){
+ openId=id;const p=pins.get(id);if(!p)return;
+ $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
+ $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();$('sheet').style.display='block';
+}
+function closeSheet(){clearTimeout(tt);try{$("vid").pause()}catch(e){}const p=pins.get(openId);if(p&&p._dirty){p._dirty=false;persist(p)}openId=null;$('sheet').style.display='none';$('ph').classList.remove('big');draw()}
+let tt=0;
+$('ptxt').addEventListener('input',()=>{const p=pins.get(openId);if(!p)return;p.text=$('ptxt').value;p._dirty=true;draw();clearTimeout(tt);tt=setTimeout(()=>{p._dirty=false;persist(p)},700)});
+$('bClose').onclick=closeSheet;
+
+$('bSm').onclick=()=>{const p=pins.get(openId);if(!p)return;step(p,-1);persist(p);draw();$('szl').textContent=mm(p)+' mm'};
+$('bBg').onclick=()=>{const p=pins.get(openId);if(!p)return;step(p,1);persist(p);draw();$('szl').textContent=mm(p)+' mm'};
+$('bArrow').onclick=()=>{const p=pins.get(openId);if(!p)return;p.ang=(p.ang===null||p.ang===undefined)?-Math.PI/2:null;persist(p);draw()};
+let delArm=0;
+$('bDel').onclick=async()=>{const p=pins.get(openId);if(!p)return;
+ if(!delArm){$('bDel').textContent='Sure? Tap again';delArm=setTimeout(()=>{delArm=0;$('bDel').textContent='Delete point'},3000);return}
+ clearTimeout(delArm);delArm=0;$('bDel').textContent='Delete point';
+ const id=p.id;dropPoint(p);pins.delete(id);closeSheet();unpersist(id);compact()};
+$('bRmPhoto').onclick=async()=>{const p=pins.get(openId);if(!p)return;p.local=null;p.exif=null;dropQueued(p.id);$('up').textContent='';persist(p);fillPhoto();draw()};
+
+async function readExif(file){
+ try{const buf=await file.slice(0,262144).arrayBuffer(),v=new DataView(buf);
+  if(v.getUint16(0)!==0xFFD8)return {err:'not a JPEG ('+(file.type||'unknown')+')'};
+  let o=2,t=-1;while(o<v.byteLength-4){const m=v.getUint16(o);if(m===0xFFE1&&v.getUint32(o+4)===0x45786966){t=o+10;break}if((m&0xFF00)!==0xFF00)break;o+=2+v.getUint16(o+2)}
+  if(t<0)return {err:'no camera data in this file'};
+  const le=v.getUint16(t)===0x4949,u16=x=>v.getUint16(x,le),u32=x=>v.getUint32(x,le);
+  const sz={1:1,2:1,3:2,4:4,5:8,7:1,9:4,10:8};
+  function ifd(off){const out={};const n=u16(t+off);for(let i=0;i<n;i++){const e=t+off+2+i*12,tag=u16(e),ty=u16(e+2),c=u32(e+4),len=(sz[ty]||1)*c,p=len>4?t+u32(e+8):e+8;let val;
+    if(ty===2){let r='';for(let k=0;k<c&&p+k<v.byteLength;k++){const ch=v.getUint8(p+k);if(!ch)break;r+=String.fromCharCode(ch)}val=r.trim()}
+    else if(ty===3)val=u16(p);else if(ty===4)val=u32(p);else if(ty===5||ty===10){const d=u32(p+4);val=d?(ty===10?v.getInt32(p,le):u32(p))/(ty===10?v.getInt32(p+4,le):d):0}
+    out[tag]=val}return out}
+  const a=ifd(u32(t+4)),x=a[0x8769]?ifd(a[0x8769]):{};
+  const r={make:a[0x010F],model:a[0x0110],orient:a[0x0112],lens:x[0xA434],fl:x[0x920A],fl35:x[0xA405],fn:x[0x829D],exp:x[0x829A],iso:x[0x8827],dt:x[0x9003],w:x[0xA002],h:x[0xA003],sd:x[0x9206]};
+  Object.keys(r).forEach(k=>{if(r[k]===undefined||r[k]===''||Number.isNaN(r[k]))delete r[k]});
+  return (r.model||r.lens||r.fl)?r:{err:'no camera data in this file'}
+ }catch(e){return {err:'could not read camera data'}}
+}
+function exifLine(x){if(!x)return '';if(x.err)return 'Camera data: '+x.err;
+ const b=[];if(x.model)b.push(x.model);if(x.lens)b.push(x.lens.replace(x.model||'~','').trim());
+ if(x.fl)b.push(x.fl.toFixed(2).replace(/\.?0+$/,'')+' mm'+(x.fl35?' ('+x.fl35+' mm equiv)':''));
+ if(x.fn)b.push('f/'+(+x.fn).toFixed(1));if(x.exp)b.push(x.exp<1?'1/'+Math.round(1/x.exp)+' s':x.exp+' s');if(x.iso)b.push('ISO '+x.iso);
+ if(x.ow)b.push('original '+x.ow+'x'+x.oh);if(x.sd)b.push('subject '+(+x.sd).toFixed(2)+' m');if(x.dt)b.push(x.dt);return b.join(' · ')}
+function shrink(file,max){return new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();
+ i.onload=()=>{file._ow=i.naturalWidth;file._oh=i.naturalHeight;const k=Math.min(1,max/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);
+  c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?res(b):rej(new Error('encode')),'image/jpeg',.82)};
+ i.onerror=()=>{URL.revokeObjectURL(u);rej(new Error('read'))};i.src=u})}
+$('lensSel').addEventListener('change',()=>{const p=pins.get(openId);if(!p)return;p.lens=$('lensSel').value;persist(p)});
+$('file').addEventListener('change',async e=>{
+ const f=e.target.files[0];e.target.value='';const p=pins.get(openId);if(!f||!p)return;
+ $('up').textContent='Preparing photo...';
+ try{const ex=await readExif(f);const blob=await shrink(f,1600);if(ex&&!ex.err&&f._ow)Object.assign(ex,{ow:f._ow,oh:f._oh});p.exif=ex;
+  await idbPut(p.id,blob);await idbPut(p.id,f,true);p.local=localUrl(p.id,blob);persist(p);if(openId===p.id){fillPhoto();$('up').textContent='Photo saved.'}draw();navigator.storage?.persist?.();
+ }catch(err){$('up').textContent='Photo failed: '+((err&&(err.message||err.code))||'error')}
+});
+// ---------- photo editor: zoom + numbered dimension lines ----------
+let showD=true,showN=true;try{const z=JSON.parse(localStorage.roofshow||'{}');if(z.d===false)showD=false;if(z.n===false)showN=false}catch(e){}
+const pe=$('pe'),pc=$('pc');let pcx=pc.getContext('2d');let pdpr=1;const EP=new Map();
+let pRect=()=>$('pcw').getBoundingClientRect();
+const pLocal=e=>{const r=pRect();return{x:e.clientX-r.left,y:e.clientY-r.top,cx:e.clientX,cy:e.clientY}};
+const toS=n=>({x:ed.ox+n[0]*ed.img.width*ed.s,y:ed.oy+n[1]*ed.img.height*ed.s});
+const toN=(x,y)=>[Math.min(Math.max((x-ed.ox)/(ed.img.width*ed.s),0),1),Math.min(Math.max((y-ed.oy)/(ed.img.height*ed.s),0),1)];
+function peOpen(kid,owner){
+ const pin=owner||pins.get(openId);const p=(kid&&kid.id)?kid:pin;if(!p||!pin)return;const u=(p.local||'');if(!u)return;
+ const im=new Image();im.onload=()=>{p.dims=(p.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''}));p.notes=(p.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''}));ed={p,pin,img:im,s:1,ox:0,oy:0,mode:'line',pending:null,sel:-1,nsel:-1,drag:null,dirty:false,tt:0};
+  pe.style.display='flex';peMode('line');peShow(true);peResize();peFit();peList();peDraw()};im.src=u;
+}
+function peResize(){const r=pRect();pdpr=window.devicePixelRatio||1;pc.width=Math.round(r.width*pdpr);pc.height=Math.round(r.height*pdpr);pc.style.width=r.width+'px';pc.style.height=r.height+'px';if(ed)peDraw()}
+function peFit(){const r=pRect();ed.s=Math.min(r.width/ed.img.width,r.height/ed.img.height);ed.ox=(r.width-ed.img.width*ed.s)/2;ed.oy=(r.height-ed.img.height*ed.s)/2}
+function peMode(m){if(ed){ed.mode=m;ed.pending=null}$('peLine').classList.toggle('on',m==='line');$('peNote').classList.toggle('on',m==='note');$('pePan').classList.toggle('on',m==='pan');$('peMsg').textContent=m==='line'?'Tap start, then end, of a dimension line.':m==='note'?'Tap the photo to place a note.':'Drag to move the photo.';if(ed)peDraw()}
+function peShow(noList){try{localStorage.roofshow=JSON.stringify({d:showD,n:showN})}catch(e){}$('peShD').classList.toggle('on',showD);$('peShN').classList.toggle('on',showN);if(ed&&!noList){peList();peDraw()}}
+function peSave(){if(!ed)return;clearTimeout(ed.tt);ed.tt=setTimeout(()=>{persist(ed.pin);ed.dirty=false},600);ed.dirty=true}
+function peSelRows(){[...$('pl').children].forEach(c=>{const k=c.dataset.k;if(k)c.classList.toggle('sel',k==='d'+ed.sel||k==='n'+ed.nsel)})}
+function peList(){
+ const L=$('pl');L.innerHTML='';const d=ed.p.dims,nt=ed.p.notes;
+ const head=t=>{const h=document.createElement('div');h.className='lh';h.textContent=t;L.appendChild(h)};
+ if(showD){if(d.length)head('Dimensions');
+  d.forEach((x,i)=>{const row=document.createElement('div');row.className='drow'+(i===ed.sel?' sel':'');row.dataset.k='d'+i;
+   const n=document.createElement('div');n.className='num';n.textContent=i+1;
+   const inp=document.createElement('input');inp.type='text';inp.placeholder='Dimension, e.g. 450 mm';inp.value=x.t||'';
+   inp.addEventListener('focus',()=>{ed.sel=i;ed.nsel=-1;peDraw();peSelRows()});
+   inp.addEventListener('input',()=>{x.t=inp.value;peSave();peDraw()});
+   const del=document.createElement('button');del.textContent='\u00D7';del.setAttribute('aria-label','Delete line '+(i+1));
+   del.onclick=()=>{d.splice(i,1);ed.sel=-1;peSave();peList();peDraw()};
+   row.append(n,inp,del);L.appendChild(row)})}
+ if(showN){if(nt.length)head('Notes');
+  nt.forEach((x,i)=>{const row=document.createElement('div');row.className='drow nrow'+(i===ed.nsel?' sel':'');row.dataset.k='n'+i;
+   const n=document.createElement('div');n.className='num';n.textContent='N'+(i+1);
+   const ta=document.createElement('textarea');ta.placeholder='Note text';ta.value=x.t||'';
+   ta.addEventListener('focus',()=>{ed.nsel=i;ed.sel=-1;peDraw();peSelRows()});
+   ta.addEventListener('input',()=>{x.t=ta.value;peSave();peDraw()});
+   const del=document.createElement('button');del.textContent='\u00D7';del.setAttribute('aria-label','Delete note '+(i+1));
+   del.onclick=()=>{nt.splice(i,1);ed.nsel=-1;peSave();peList();peDraw()};
+   row.append(n,ta,del);L.appendChild(row)})}
+ if(!L.children.length)L.textContent=(!d.length&&!nt.length)?'No dimension lines or notes yet. Use Add line or Add note, then tap the photo.':'Dimensions and notes are hidden. Use the Dims and Notes buttons to show them.';
+}
+function wrapText(t,maxW){const out=[];String(t||'').split('\n').forEach(par=>{let line='';par.split(' ').forEach(w=>{const test=line?line+' '+w:w;if(line&&pcx.measureText(test).width>maxW){out.push(line);line=w}else line=test});out.push(line)});return out}
+function peDraw(){
+ if(!ed)return;const r=pRect();pcx.setTransform(pdpr,0,0,pdpr,0,0);pcx.fillStyle='#111';pcx.fillRect(0,0,r.width,r.height);
+ pcx.imageSmoothingQuality='high';pcx.drawImage(ed.img,ed.ox,ed.oy,ed.img.width*ed.s,ed.img.height*ed.s);
+ const f0=Math.min(r.width/ed.img.width,r.height/ed.img.height),u=Math.min(1,Math.max(.3,ed.s/(f0*3)));
+ if(showD)ed.p.dims.forEach((d,i)=>{
+  const a=toS(d.a),b=toS(d.b),col=i===ed.sel?'#ffee00':'#00e5e5';
+  const ang=Math.atan2(b.y-a.y,b.x-a.x),nx=-Math.sin(ang)*9*u,ny=Math.cos(ang)*9*u;
+  [['#000',Math.max(2.5,6*u)],[col,Math.max(1,2.5*u)]].forEach(([c,w])=>{pcx.strokeStyle=c;pcx.lineWidth=w;pcx.lineCap='round';pcx.beginPath();pcx.moveTo(a.x,a.y);pcx.lineTo(b.x,b.y);
+   pcx.moveTo(a.x+nx,a.y+ny);pcx.lineTo(a.x-nx,a.y-ny);pcx.moveTo(b.x+nx,b.y+ny);pcx.lineTo(b.x-nx,b.y-ny);pcx.stroke()});
+  [a,b].forEach(q=>{pcx.beginPath();pcx.arc(q.x,q.y,Math.max(2.5,5*u),0,7);pcx.fillStyle=col;pcx.fill();pcx.lineWidth=Math.max(1,1.5*u);pcx.strokeStyle='#000';pcx.stroke()});
+  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+  pcx.beginPath();pcx.arc(mx,my,Math.max(7,12*u),0,7);pcx.fillStyle=col;pcx.fill();pcx.lineWidth=Math.max(1,2*u);pcx.strokeStyle='#000';pcx.stroke();
+  pcx.fillStyle='#000';pcx.font='bold '+Math.max(9,14*u)+'px Arial';pcx.textAlign='center';pcx.textBaseline='middle';pcx.fillText(i+1,mx,my+1);
+  if(d.t){const fs=Math.max(10,15*u),ox=Math.max(10,16*u);pcx.font='bold '+fs+'px Arial';pcx.textAlign='left';pcx.lineWidth=Math.max(2,4*u);pcx.strokeStyle='#000';pcx.strokeText(d.t,mx+ox,my);pcx.fillStyle=col;pcx.fillText(d.t,mx+ox,my)}
+ });
+ if(showN)ed.p.notes.forEach((nn,i)=>{
+  const q=toS(nn.a),col=i===ed.nsel?'#ffee00':'#ff9900',R=Math.max(5,8*u);
+  pcx.beginPath();pcx.moveTo(q.x,q.y-R);pcx.lineTo(q.x+R,q.y);pcx.lineTo(q.x,q.y+R);pcx.lineTo(q.x-R,q.y);pcx.closePath();pcx.fillStyle=col;pcx.fill();pcx.lineWidth=Math.max(1,2*u);pcx.strokeStyle='#000';pcx.stroke();
+  const fs=Math.max(10,14*u);pcx.font='bold '+fs+'px Arial';pcx.textBaseline='top';pcx.textAlign='left';
+  const lines=wrapText('N'+(i+1)+(nn.t?': '+nn.t:''),Math.max(110,200*Math.max(u,.6))),lh=fs*1.2,pad=Math.max(3,5*u);
+  let bw=0;lines.forEach(l=>{bw=Math.max(bw,pcx.measureText(l).width)});bw+=pad*2;const bh=lines.length*lh+pad*2;
+  let bx=q.x+R+4,by=q.y-bh/2;if(bx+bw>r.width-2)bx=q.x-R-4-bw;if(by<2)by=2;if(by+bh>r.height-2)by=r.height-2-bh;
+  pcx.fillStyle='rgba(255,255,255,.92)';pcx.fillRect(bx,by,bw,bh);pcx.lineWidth=Math.max(1,2*u);pcx.strokeStyle=col;pcx.strokeRect(bx,by,bw,bh);
+  pcx.fillStyle='#000';lines.forEach((l,k)=>pcx.fillText(l,bx+pad,by+pad+k*lh))});
+ if(ed.pending){const q=toS(ed.pending);pcx.beginPath();pcx.arc(q.x,q.y,7,0,7);pcx.fillStyle='#ff4081';pcx.fill();pcx.lineWidth=2;pcx.strokeStyle='#fff';pcx.stroke()}
+}
+function peHit(x,y){
+ let best=null,bd=1e9;
+ if(showN){ed.p.notes.forEach((n,i)=>{const s=toS(n.a),dd=Math.hypot(x-s.x,y-s.y);if(dd<=22&&dd<bd){bd=dd;best={i,k:'note'}}});if(best)return best}
+ if(!showD)return null;
+ ed.p.dims.forEach((d,i)=>{['a','b'].forEach(k=>{const s=toS(d[k]),dd=Math.hypot(x-s.x,y-s.y);if(dd<=22&&dd<bd){bd=dd;best={i,k}}})});
+ if(best)return best;
+ ed.p.dims.forEach((d,i)=>{const a=toS(d.a),b=toS(d.b),dd=Math.hypot(x-(a.x+b.x)/2,y-(a.y+b.y)/2);if(dd<=20&&dd<bd){bd=dd;best={i,k:'lbl'}}});
+ return best;
+}
+pc.addEventListener('pointerdown',e=>{if(!ed)return;pc.setPointerCapture(e.pointerId);const q=pLocal(e);const now=Date.now();for(const [k,v] of [...EP]){if(k!==e.pointerId&&now-(v.t||0)>1500)EP.delete(k)}if(!EP.size)ed.drag=null;q.t=now;EP.set(e.pointerId,q);
+ if(EP.size>1){ed.drag={kind:'pinch'};$('peMsg').textContent='Two touches seen, lift all fingers and tap again.';return}
+ const h=ed.pending?null:peHit(q.x,q.y);
+ if(document.activeElement&&document.activeElement.tagName==='INPUT')document.activeElement.blur();
+ ed.drag=h?{kind:h.k==='note'?'note':(h.k==='lbl'?'lbl':'handle'),i:h.i,k:h.k,sx:q.x,sy:q.y,cx0:q.cx,cy0:q.cy,moved:0}:{kind:'bg',sx:q.x,sy:q.y,cx0:q.cx,cy0:q.cy,moved:0}});
+pc.addEventListener('pointermove',e=>{if(!ed||!EP.has(e.pointerId)||!ed.drag)return;const q=pLocal(e),o=EP.get(e.pointerId),d=ed.drag;q.t=Date.now();
+ if(d.kind==='pinch'&&EP.size==2){const old=[...EP.values()].map(z=>({...z}));EP.set(e.pointerId,q);const b=[...EP.values()];
+  const d0=Math.hypot(old[0].x-old[1].x,old[0].y-old[1].y),d1=Math.hypot(b[0].x-b[1].x,b[0].y-b[1].y);
+  const c0={x:(old[0].x+old[1].x)/2,y:(old[0].y+old[1].y)/2},c1={x:(b[0].x+b[1].x)/2,y:(b[0].y+b[1].y)/2};
+  const k=d1/d0,ix=(c0.x-ed.ox)/ed.s,iy=(c0.y-ed.oy)/ed.s;ed.s=Math.min(Math.max(ed.s*k,.02),12);ed.ox=c1.x-ix*ed.s;ed.oy=c1.y-iy*ed.s;peDraw();return}
+ EP.set(e.pointerId,q);d.moved=Math.hypot(q.cx-d.cx0,q.cy-d.cy0);
+ if(d.kind==='handle'){if(d.moved<7&&!d.changed)return;ed.p.dims[d.i][d.k]=toN(q.x,q.y);ed.sel=d.i;d.changed=true;peDraw()}
+ else if(d.kind==='note'){if(d.moved<7&&!d.changed)return;ed.p.notes[d.i].a=toN(q.x,q.y);ed.nsel=d.i;ed.sel=-1;d.changed=true;peDraw()}
+ else if(d.kind==='bg'){if(ed.mode==='pan'||d.moved>16){ed.ox+=q.cx-o.cx;ed.oy+=q.cy-o.cy;peDraw()}}});
+function peUp(e){if(!ed||!EP.has(e.pointerId))return;EP.delete(e.pointerId);const d=ed.drag;if(!d)return;
+ if(d.kind==='pinch'){if(EP.size<2){EP.clear();ed.drag=null}return}
+ ed.drag=null;
+ if((d.kind==='handle'||d.kind==='note')&&d.changed){peSave()}
+ else if(d.kind==='note'){ed.nsel=d.i;ed.sel=-1;peList();peDraw();const r=$('pl').querySelector('[data-k="n'+d.i+'"]');if(r)r.scrollIntoView({block:'nearest'})}
+ else if(d.kind==='lbl'||(d.kind==='handle'&&!d.changed&&ed.mode!=='line')){ed.sel=d.i;ed.nsel=-1;peList();peDraw();const r=$('pl').querySelector('[data-k="d'+d.i+'"]');if(r)r.scrollIntoView({block:'nearest'})}
+ else if(d.kind==='bg'&&d.moved<=16&&ed.mode==='note'&&e.type==='pointerup'){const q=pLocal(e);ed.p.notes.push({a:toN(q.x,q.y),t:''});if(!showN){showN=true;peShow(true)}ed.nsel=ed.p.notes.length-1;ed.sel=-1;peSave();peList();peDraw();$('peMsg').textContent='Type the note below, or tap to place another.';const r=$('pl').querySelector('[data-k="n'+ed.nsel+'"]');if(r)r.scrollIntoView({block:'nearest'})}
+ else if((d.kind==='bg'||d.kind==='handle')&&d.moved<=16&&ed.mode==='line'&&(e.type==='pointerup'||(e.type==='pointercancel'&&d.moved<=6))){
+  const q=pLocal(e);const n=toN(q.x,q.y);
+  if(!ed.pending){ed.pending=n;$('peMsg').textContent='Now tap the end point.'}
+  else{ed.p.dims.push({a:ed.pending,b:n,t:''});ed.pending=null;ed.sel=ed.p.dims.length-1;ed.nsel=-1;if(!showD){showD=true;peShow(true)}peSave();peList();$('peMsg').textContent='Type the dimension below, or tap the next start.';const r=$('pl').querySelector('[data-k="d'+ed.sel+'"]');if(r)r.scrollIntoView({block:'nearest'})}
+  peDraw()}
+ else if(ed.mode==='line'&&e.type!=='lostpointercapture'){$('peMsg').textContent='Tap not used ('+e.type+', '+d.kind+', moved '+Math.round(d.moved)+'). Try again.'}}
+pc.addEventListener('lostpointercapture',peUp);pc.addEventListener('pointerup',peUp);pc.addEventListener('pointercancel',peUp);
+pc.addEventListener('wheel',e=>{if(!ed)return;e.preventDefault();const q=pLocal(e),ix=(q.x-ed.ox)/ed.s,iy=(q.y-ed.oy)/ed.s;ed.s=Math.min(Math.max(ed.s*Math.exp(-e.deltaY*.0015),.02),12);ed.ox=q.x-ix*ed.s;ed.oy=q.y-iy*ed.s;peDraw()},{passive:false});
+function peClose(){if(!ed)return;clearTimeout(ed.tt);if(ed.dirty){persist(ed.pin)}const p=ed.p,wasKid=p!==ed.pin;ed=null;pe.style.display='none';EP.clear();
+ if(wasKid){if(C)cList()}else $('bEdit').textContent='Zoom / dimension lines'+((p.dims&&p.dims.length)?' ('+p.dims.length+')':'');draw()}
+$('bEdit').onclick=()=>peOpen();$('peDone').onclick=peClose;$('peLine').onclick=()=>peMode('line');$('peNote').onclick=()=>peMode('note');$('peShD').onclick=()=>{showD=!showD;peShow()};$('peShN').onclick=()=>{showN=!showN;peShow()};$('pePan').onclick=()=>peMode('pan');
+$('peFit').onclick=()=>{if(ed){peFit();peDraw()}};
+$('peUndo').onclick=()=>{if(!ed)return;if(ed.pending){ed.pending=null;$('peMsg').textContent='Start cancelled.'}else if(ed.mode==='note'&&ed.p.notes.length){ed.p.notes.pop();ed.nsel=-1;peSave();peList()}else if(ed.p.dims.length){ed.p.dims.pop();ed.sel=-1;peSave();peList()}peDraw()};
+addEventListener('resize',()=>{if(ed)peResize()});
+$('ph').onclick=()=>{if($('ph').getAttribute('src'))peOpen()};
+
+// ---------- composite: detail photos placed on their parent photo ----------
+function homog(src,dst){const A=[];for(let i=0;i<4;i++){const x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];A.push([x,y,1,0,0,0,-u*x,-u*y,u]);A.push([0,0,0,x,y,1,-v*x,-v*y,v])}
+ const n=8;for(let c=0;c<n;c++){let m=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[m][c]))m=r;const t=A[c];A[c]=A[m];A[m]=t;const pv=A[c][c];if(Math.abs(pv)<1e-12)return null;
+  for(let j=c;j<=n;j++)A[c][j]/=pv;for(let r=0;r<n;r++)if(r!==c){const f=A[r][c];if(f)for(let j=c;j<=n;j++)A[r][j]-=f*A[c][j]}}
+ return[A[0][n],A[1][n],A[2][n],A[3][n],A[4][n],A[5][n],A[6][n],A[7][n],1]}
+const mul3=(a,b)=>{const o=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)o.push(a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j]);return o};
+const app3=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+function inv3(m){const a=m[0],b=m[1],c=m[2],d=m[3],e=m[4],f=m[5],g=m[6],h=m[7],i=m[8];const A=e*i-f*h,B=-(d*i-f*g),Cc=d*h-e*g;const det=a*A+b*B+c*Cc;if(Math.abs(det)<1e-14)return null;
+ return[A/det,-(b*i-c*h)/det,(b*f-c*e)/det,B/det,(a*i-c*g)/det,-(a*f-c*d)/det,Cc/det,-(a*h-b*g)/det,(a*e-b*d)/det]}
+const m3d=H=>'matrix3d('+[H[0],H[3],0,H[6],H[1],H[4],0,H[7],0,0,1,0,H[2],H[5],0,H[8]].join(',')+')';
+const inPoly=(x,y,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){if(((P[i][1]>y)!==(P[j][1]>y))&&(x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0]))c=!c}return c};
+/* In-page photo placement: FAST corners + BRIEF descriptors + RANSAC similarity. No network needed. */
+const MT=(()=>{
+const PW=1600;
+function scaled(img,w,h){let sw=img.naturalWidth||img.width,sh=img.naturalHeight||img.height,src=img;
+ while(sw/2>w*1.01){const c=document.createElement('canvas');c.width=Math.ceil(sw/2);c.height=Math.ceil(sh/2);const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(src,0,0,c.width,c.height);src=c;sw=c.width;sh=c.height}
+ const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);return x.getImageData(0,0,w,h).data}
+function gray(img,w,h){const d=scaled(img,w,h),g=new Uint8Array(w*h);for(let i=0,j=0;j<g.length;i+=4,j++)g[j]=(d[i]*77+d[i+1]*150+d[i+2]*29)>>8;return g}
+function box(g,w,h,r){const o=new Uint8Array(w*h),t=new Uint16Array(w*h),n=2*r+1;
+ for(let y=0;y<h;y++){let s=0;const b=y*w;for(let x=-r;x<=r;x++)s+=g[b+Math.min(Math.max(x,0),w-1)];for(let x=0;x<w;x++){t[b+x]=s;s+=g[b+Math.min(x+r+1,w-1)]-g[b+Math.max(x-r,0)]}}
+ for(let x=0;x<w;x++){let s=0;for(let y=-r;y<=r;y++)s+=t[Math.min(Math.max(y,0),h-1)*w+x];for(let y=0;y<h;y++){o[y*w+x]=Math.round(s/(n*n));s+=t[Math.min(y+r+1,h-1)*w+x]-t[Math.max(y-r,0)*w+x]}}
+ return o}
+const CI=[[0,-3],[1,-3],[2,-2],[3,-1],[3,0],[3,1],[2,2],[1,3],[0,3],[-1,3],[-2,2],[-3,1],[-3,0],[-3,-1],[-2,-2],[-1,-3]];
+function fast(g,w,h,T,maxN){const B=18,sc=new Int32Array(w*h),off=CI.map(c=>c[1]*w+c[0]);const pts=[];
+ for(let y=B;y<h-B;y++)for(let x=B;x<w-B;x++){const i=y*w+x,p=g[i];let hi=0,lo=0;
+  for(let k=0;k<16;k+=4){const a=g[i+off[k]];if(a>p+T)hi++;else if(a<p-T)lo++}
+  if(hi<2&&lo<2)continue;
+  let run=0,best=0,s=0,m=0;// brighter
+  for(let k=0;k<32;k++){const a=g[i+off[k&15]]-p;if(a>T){run++;if(k<16)s+=a-T;if(run>best)best=run}else run=0}
+  let runD=0,bestD=0,sD=0;for(let k=0;k<32;k++){const a=p-g[i+off[k&15]];if(a>T){runD++;if(k<16)sD+=a-T;if(runD>bestD)bestD=runD}else runD=0}
+  const v=best>=9?s:(bestD>=9?sD:0);if(v>0){sc[i]=v;pts.push(i)}}
+ const out=[];for(const i of pts){const v=sc[i];let ok=true;for(let dy=-1;dy<=1&&ok;dy++)for(let dx=-1;dx<=1;dx++){if((dx||dy)&&sc[i+dy*w+dx]>v){ok=false;break}}if(ok)out.push([i%w,(i/w)|0,v])}
+ // spread: keep strongest per 24px cell (up to 3), then global cap
+ const cell=new Map();out.sort((a,b)=>b[2]-a[2]);const keep=[];for(const p of out){const key=((p[0]/24)|0)+','+((p[1]/24)|0),c=cell.get(key)||0;if(c<3){cell.set(key,c+1);keep.push(p)}}
+ return keep.slice(0,maxN)}
+let PAIRS=null;function pairs(){if(PAIRS)return PAIRS;let s=12345;const r=()=>{s=(s*1103515245+12345)&0x7fffffff;return s/0x7fffffff};
+ PAIRS=new Int8Array(256*4);for(let i=0;i<256;i++)for(let j=0;j<4;j++){let v=0;for(let k=0;k<3;k++)v+=r()*2-1;PAIRS[i*4+j]=Math.max(-14,Math.min(14,Math.round(v*6)))}return PAIRS}
+function brief(gb,w,pts){const P=pairs(),D=new Int32Array(pts.length*8);
+ for(let n=0;n<pts.length;n++){const b=pts[n][1]*w+pts[n][0];for(let i=0;i<256;i++){const a=gb[b+P[i*4+1]*w+P[i*4]],c=gb[b+P[i*4+3]*w+P[i*4+2]];if(a<c)D[n*8+(i>>5)]|=(1<<(i&31))}}return D}
+const pc=v=>{v=v-((v>>>1)&0x55555555);v=(v&0x33333333)+((v>>>2)&0x33333333);return(((v+(v>>>4))&0x0f0f0f0f)*0x01010101)>>>24};
+function match(dk,nk,dp,np,ratio){const m=[];
+ for(let i=0;i<nk;i++){let b1=999,b2=999,bj=-1;const o=i*8;
+  for(let j=0;j<np;j++){const q=j*8;const d=pc(dk[o]^dp[q])+pc(dk[o+1]^dp[q+1])+pc(dk[o+2]^dp[q+2])+pc(dk[o+3]^dp[q+3])+pc(dk[o+4]^dp[q+4])+pc(dk[o+5]^dp[q+5])+pc(dk[o+6]^dp[q+6])+pc(dk[o+7]^dp[q+7]);
+   if(d<b1){b2=b1;b1=d;bj=j}else if(d<b2)b2=d}
+  if(bj>=0&&b1<=90&&b1<ratio*b2)m.push([i,bj])}
+ return m}
+function fitSim(S,T,idx){let n=idx.length,sx=0,sy=0,tx=0,ty=0;for(const i of idx){sx+=S[i][0];sy+=S[i][1];tx+=T[i][0];ty+=T[i][1]}sx/=n;sy/=n;tx/=n;ty/=n;
+ let a=0,b=0,d=0;for(const i of idx){const x=S[i][0]-sx,y=S[i][1]-sy,u=T[i][0]-tx,v=T[i][1]-ty;a+=x*u+y*v;b+=x*v-y*u;d+=x*x+y*y}
+ if(d<1e-6)return null;const A=a/d,Bv=b/d;return[A,Bv,tx-(A*sx-Bv*sy),ty-(Bv*sx+A*sy)]}
+const ap=(M,x,y)=>[M[0]*x-M[1]*y+M[2],M[1]*x+M[0]*y+M[3]];
+function ransac(S,T,thr){const n=S.length;if(n<6)return null;let best=null,bc=0,s=7;const rnd=m=>{s=(s*1664525+1013904223)>>>0;return s%m};
+ for(let it=0;it<700;it++){const i=rnd(n);let j=rnd(n);if(i===j)continue;const dx=S[j][0]-S[i][0],dy=S[j][1]-S[i][1],d2=dx*dx+dy*dy;if(d2<400)continue;
+  const ex=T[j][0]-T[i][0],ey=T[j][1]-T[i][1],A=(dx*ex+dy*ey)/d2,Bv=(dx*ey-dy*ex)/d2,sc=Math.hypot(A,Bv);if(sc<.55||sc>1.8||Math.abs(Math.atan2(Bv,A))>.35)continue;
+  const M=[A,Bv,T[i][0]-(A*S[i][0]-Bv*S[i][1]),T[i][1]-(Bv*S[i][0]+A*S[i][1])];let c=0;
+  for(let k=0;k<n;k++){const p=ap(M,S[k][0],S[k][1]);if(Math.hypot(p[0]-T[k][0],p[1]-T[k][1])<thr)c++}
+  if(c>bc){bc=c;best=M}}
+ if(!best)return null;
+ for(let r=0;r<3;r++){const idx=[];for(let k=0;k<n;k++){const p=ap(best,S[k][0],S[k][1]);if(Math.hypot(p[0]-T[k][0],p[1]-T[k][1])<thr)idx.push(k)}if(idx.length<4)break;const M=fitSim(S,T,idx);if(!M)break;best=M;bc=idx.length}
+ return{M:best,n:bc}}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+async function place(parImg,kidImg,onProg,hint){
+ const pw0=parImg.naturalWidth,ph0=parImg.naturalHeight,kw0=kidImg.naturalWidth,kh0=kidImg.naturalHeight;
+ const sP=PW/Math.max(pw0,ph0),W=Math.round(pw0*sP),H=Math.round(ph0*sP);
+ const gp=gray(parImg,W,H),pts=fast(gp,W,H,8,6000),dp=brief(box(box(gp,W,H,2),W,H,2),W,pts);
+ const ptsP=hint?pts.filter(p=>p[0]/W>=hint[0]&&p[0]/W<=hint[2]&&p[1]/H>=hint[1]&&p[1]/H<=hint[3]):pts;const dpf=hint?brief(box(box(gp,W,H,2),W,H,2),W,ptsP):dp;let best=null;const fr=[.1,.125,.16,.2,.25,.32,.4,.5,.63,.8,1.0];
+ for(let fi=0;fi<fr.length;fi++){
+  if(onProg)onProg(fi/fr.length);await tick();
+  const w=Math.max(60,Math.round(fr[fi]*PW)),h=Math.max(45,Math.round(w*kh0/kw0));if(w>1800||h>1800)continue;
+  const gk=gray(kidImg,w,h),pk=fast(gk,w,h,8,2500);if(pk.length<12)continue;
+  const dk=brief(box(box(gk,w,h,2),w,h,2),w,pk),m=match(dk,pk.length,dpf,ptsP.length,.9);if(m.length<8)continue;
+  const S=m.map(a=>[pk[a[0]][0],pk[a[0]][1]]),T=m.map(a=>[ptsP[a[1]][0],ptsP[a[1]][1]]);
+  const r=ransac(S,T,9);if(!r)continue;
+  if(!best||r.n>best.n){const c=[[0,0],[w,0],[w,h],[0,h]].map(q=>ap(r.M,q[0],q[1]));best={n:r.n,m:m.length,q:c.map(p=>[p[0]/W,p[1]/H]),f:fr[fi]}}}
+ if(onProg)onProg(1);
+ if(!best)return{ok:false,conf:0,inliers:0};
+ return{ok:best.n>=14,conf:Math.min(1,best.n/40),inliers:best.n,matches:best.m,q:best.q}}
+return{place}})();
+
+let C=null;const cw=$('cw'),cst=$('cstage'),csvg=$('csvg');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const kidUrl=k=>k.local||'';
+const cName=k=>k.name||('Detail '+(C.p.kids.indexOf(k)+1));
+const cClamp=v=>Math.min(Math.max(v,C.s0*.8),C.s0*150);
+function cOpen(){
+ const p=pins.get(openId);if(!p)return;const u=(p.local||'');if(!u)return;
+ p.kids=(p.kids||[]).map(k=>({id:k.id,asset:k.asset,local:k.local||null,pending:!!k.pending,full:k.full||'',parent:k.parent||'root',q:k.q.map(a=>[a[0],a[1]]),st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}));
+ C={p,els:new Map(),s:1,s0:1,ox:0,oy:0,sel:null,boxes:true,mv:false,ptr:new Map(),drag:null,tt:0,dirty:false,rw:0,rh:0,order:[],Hs:new Map(),busy:false};
+ cst.innerHTML='';cst.appendChild(csvg);csvg.style.display='block';const r=new Image();r.draggable=false;
+ r.onload=()=>{r.onload=null;if(!C||C.p!==p)return;C.rw=r.naturalWidth;C.rh=r.naturalHeight;r.style.width=C.rw+'px';r.style.height=C.rh+'px';cst.style.width=C.rw+'px';cst.style.height=C.rh+'px';cBuildEls();cFit();cList()};
+ C.rootUrl=u;r.src=u;cst.appendChild(r);C.root=r;$('cm').style.display='flex';$('cBox').classList.add('on');$('cMv').classList.remove('on');
+ $('cMsg').textContent='Pinch to zoom. Detail photos fade in as you zoom.';
+}
+function cWantBig(){}
+function cBuildEls(){
+ [...cst.querySelectorAll('img.kid')].forEach(e=>e.remove());C.els.clear();
+ C.p.kids.forEach(k=>{const im=new Image();im.className='kid';im.draggable=false;im.style.display='none';im.style.width=k.w+'px';im.style.height=k.h+'px';im.src=kidUrl(k);cst.appendChild(im);C.els.set(k.id,im)});
+ cLayout();cView();cParOpts()}
+function cFit(){const r=cw.getBoundingClientRect();C.s0=C.s=Math.min(r.width/C.rw,r.height/C.rh);C.ox=(r.width-C.rw*C.s)/2;C.oy=(r.height-C.rh*C.s)/2;cLayout();cView()}
+function cLayout(){
+ const kids=C.p.kids,Hs=new Map();Hs.set('root',{H:[1,0,0,0,1,0,0,0,1],w:C.rw,h:C.rh});
+ const order=[],done=new Set(['root']);let g=0;
+ while(order.length<kids.length&&g++<8){kids.forEach(k=>{if(done.has(k.id))return;if(done.has(k.parent)||!kids.some(x=>x.id===k.parent)){order.push(k);done.add(k.id)}})}
+ order.forEach((k,i)=>{const par=Hs.get(k.parent)||Hs.get('root');const dst=k.q.map(a=>[a[0]*par.w,a[1]*par.h]);
+  const Hl=homog([[0,0],[k.w,0],[k.w,k.h],[0,k.h]],dst);if(!Hl)return;Hs.set(k.id,{H:mul3(par.H,Hl),w:k.w,h:k.h});
+  const el=C.els.get(k.id);if(el){el.style.transform=m3d(Hs.get(k.id).H);el.style.zIndex=i+1}});
+ C.order=order.filter(k=>Hs.has(k.id));C.Hs=Hs}
+function cQuadR(k){const e=C.Hs.get(k.id);if(!e)return null;return[[0,0],[k.w,0],[k.w,k.h],[0,k.h]].map(a=>app3(e.H,a[0],a[1]))}
+function cQuad(k){const e=C.Hs.get(k.id);if(!e)return null;return[[0,0],[k.w,0],[k.w,k.h],[0,k.h]].map(a=>{const r=app3(e.H,a[0],a[1]);return[r[0]*C.s+C.ox,r[1]*C.s+C.oy]})}
+function cView(){
+ cst.style.transform='translate('+C.ox+'px,'+C.oy+'px) scale('+C.s+')';
+ const r=cw.getBoundingClientRect(),vw=r.width,vh=r.height;let top='Main photo';
+ C.order.forEach(k=>{const el=C.els.get(k.id);if(!el)return;const q=cQuad(k);if(!q)return;
+  const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const bw=Math.max(...xs)-Math.min(...xs);
+  let a=Math.min(1,Math.max(0,(bw/vw-.12)/.18));if(k.st==='unplaced')a=0;
+  const vis=Math.max(...xs)>0&&Math.min(...xs)<vw&&Math.max(...ys)>0&&Math.min(...ys)<vh;
+  const dg=C.drag,ghost=dg&&(dg.t==='handle'||dg.t==='body')&&dg.k===k&&(dg.changed||dg.moved>=4);
+  if(ghost){el.style.display='block';el.style.opacity=.5}
+  else if(a<=.01||!vis){el.style.display='none'}else{el.style.display='block';el.style.opacity=a}
+  if(a>.5&&vis)top=cName(k)});
+ let h='';const u=1/C.s;
+ if(C.boxes)C.order.forEach(k=>{const q=cQuadR(k);if(!q)return;const sel=k.id===C.sel,col=sel?'#ffe600':(k.st==='unplaced'?'#ff3b30':'#2ecc71');
+  h+='<polygon points="'+q.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')+'" fill="'+(sel?'rgba(255,230,0,.10)':'none')+'" stroke="'+col+'" stroke-width="'+((sel?3:2)*u).toFixed(3)+'"'+(k.st==='unplaced'?' stroke-dasharray="'+(7*u).toFixed(2)+' '+(5*u).toFixed(2)+'"':'')+'/>';
+  h+='<text x="'+(q[0][0]+4*u).toFixed(1)+'" y="'+(q[0][1]+16*u).toFixed(1)+'" font-size="'+(14*u).toFixed(2)+'" font-weight="bold" fill="'+col+'" stroke="#000" stroke-width="'+(.5*u).toFixed(3)+'">D'+(C.p.kids.indexOf(k)+1)+'</text>';
+  if(sel)q.forEach(p=>{h+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(11*u).toFixed(2)+'" fill="#ffe600" fill-opacity=".85" stroke="#000" stroke-width="'+(2*u).toFixed(3)+'"/>'})});
+ csvg.setAttribute('width',C.rw);csvg.setAttribute('height',C.rh);csvg.innerHTML=h;C.view=top;$('cMsg').dataset.v=top;
+ if(!C.keepMsg)$('cMsg').textContent='Showing: '+top;}
+function cParOpts(){const sel=$('cPar'),cur=C.sel||'root';sel.innerHTML='';
+ const o=document.createElement('option');o.value='root';o.textContent='Attach to: Main photo';sel.appendChild(o);
+ C.p.kids.forEach((k,i)=>{const o=document.createElement('option');o.value=k.id;o.textContent='Attach to: '+cName(k);sel.appendChild(o)});sel.value=[...sel.options].some(x=>x.value===cur)?cur:'root'}
+function cDesc(id){const out=new Set([id]);let ch=true;while(ch){ch=false;C.p.kids.forEach(k=>{if(!out.has(k.id)&&out.has(k.parent)){out.add(k.id);ch=true}})}return out}
+function cList(){
+ const L=$('cl');L.innerHTML='';const ks=C.p.kids;
+ if(!ks.length){L.textContent='No detail photos yet. Tap "Add detail photo". New photos attach to the photo named in the box next to it.';return}
+ ks.forEach((k,i)=>{const row=document.createElement('div');row.className='drow krow'+(k.id===C.sel?' sel':'');row.dataset.k=k.id;
+  const n=document.createElement('div');n.className='num';n.textContent='D'+(i+1);
+  const inp=document.createElement('input');inp.type='text';inp.placeholder='Detail '+(i+1);inp.value=k.name||'';
+  inp.addEventListener('input',()=>{k.name=inp.value;C.dirty=true;cSaveSoon();cParOpts()});
+  inp.addEventListener('focus',()=>{if(C.sel!==k.id)cSelect(k.id,true)});
+  const go=document.createElement('button');go.textContent='Go';go.onclick=()=>{cSelect(k.id);cGo(k)};
+  const del=document.createElement('button');del.textContent='\u00D7';del.setAttribute('aria-label','Delete detail '+(i+1));
+  del.onclick=()=>cDel(k,del);
+  const st=document.createElement('small');st.textContent=k.st==='unplaced'?'Not placed':(k.st==='auto'?'Auto-placed'+(k.conf?' ('+Math.round(k.conf*100)+'%)':''):'Placed by hand');
+  const ps=document.createElement('select');const bad=cDesc(k.id);
+  [['root','on Main photo']].concat(ks.filter(x=>!bad.has(x.id)).map(x=>[x.id,'on '+cName(x)])).forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;ps.appendChild(o)});ps.value=k.parent;
+  ps.onchange=()=>{k.parent=ps.value;k.st='unplaced';k.conf=0;k.q=cDefQ(k);C.dirty=true;cSaveSoon();cLayout();cView();cList()};
+  row.addEventListener('click',e=>{if(e.target.tagName==='DIV'||e.target===n||e.target===st)cSelect(k.id)});
+  const l1=document.createElement('div'),l2=document.createElement('div');l1.className='l';l2.className='l';const dm=document.createElement('button');dm.className='dmb';dm.textContent='Dims'+((k.dims&&k.dims.length)?' ('+k.dims.length+')':'')+((k.notes&&k.notes.length)?' +'+k.notes.length+'n':'');dm.onclick=()=>peOpen(k,C.p);
+  l1.append(n,inp,go,dm,del);l2.append(st,ps);row.append(l1,l2);L.appendChild(row)})}
+function cSelect(id,keep){C.sel=id;cParOpts();cView();if(!keep)cList();else[...$('cl').children].forEach(c=>c.classList.toggle('sel',c.dataset.k===id));
+ const k=C.p.kids.find(x=>x.id===id);if(k){C.keepMsg=true;$('cMsg').textContent=k.st==='unplaced'?'Not placed: drag its yellow corners onto the area it shows on its parent photo, or ask Claude to place it.':'Drag a yellow corner to adjust.';setTimeout(()=>{C.keepMsg=false},4000)}}
+function cGo(k){const q=cQuad(k);if(!q)return;const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const r=cw.getBoundingClientRect();
+ const bx=Math.min(...xs),by=Math.min(...ys),bw=Math.max(...xs)-bx,bh=Math.max(...ys)-by;const f=Math.min(r.width/bw,r.height/bh)*.9;
+ const ns=cClamp(C.s*f),ff=ns/C.s,cx=bx+bw/2,cy=by+bh/2;C.ox=r.width/2-(cx-C.ox)*ff;C.oy=r.height/2-(cy-C.oy)*ff;C.s=ns;cView()}
+function cDefQ(k){const par=C.Hs.get(k.parent)||C.Hs.get('root');const wn=.3,hn=wn*(k.h/k.w)*(par.w/par.h);const x0=.5-wn/2,y0=Math.max(0,.5-hn/2);return[[x0,y0],[x0+wn,y0],[x0+wn,y0+hn],[x0,y0+hn]]}
+let cDelArm=0;
+async function cDel(k,btn){
+ if(cDelArm!==k.id){cDelArm=k.id;btn.textContent='Sure?';setTimeout(()=>{if(cDelArm===k.id){cDelArm=0;if(btn.isConnected)btn.textContent='\u00D7'}},3000);return}
+ cDelArm=0;const gone=cDesc(k.id);
+ gone.forEach(id=>dropQueued(C.p.id+'|'+id));C.p.kids=C.p.kids.filter(x=>!gone.has(x.id));if(gone.has(C.sel))C.sel=null;persist(C.p);cBuildEls();cList()}
+function cSaveSoon(){clearTimeout(C.tt);C.tt=setTimeout(()=>{if(C&&C.dirty){C.dirty=false;persist(C.p)}},500)}
+function cClose(){if(!C)return;clearTimeout(C.tt);const p=C.p;if(C.dirty){C.dirty=false;persist(p)}C=null;$('cm').style.display='none';cst.innerHTML='';csvg.innerHTML='';fillPhoto();draw()}
+function cToParent(k,sx,sy){const par=C.Hs.get(k.parent)||C.Hs.get('root');const inv=inv3(par.H);if(!inv)return null;const p=app3(inv,(sx-C.ox)/C.s,(sy-C.oy)/C.s);return[p[0]/par.w,p[1]/par.h]}
+function cMark(k){k.st='manual';k.conf=0;C.dirty=true}
+function cZoomAt(x,y,f){const ns=cClamp(C.s*f),ff=ns/C.s;C.ox=x-(x-C.ox)*ff;C.oy=y-(y-C.oy)*ff;C.s=ns}
+const cPt=e=>{const r=cw.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+function cStartDrag(q){
+ const k=C.boxes&&C.sel?C.p.kids.find(x=>x.id===C.sel):null;
+ if(k){const qs=cQuad(k);if(qs){let bi=-1,bd=28;qs.forEach((p,i)=>{const d=Math.hypot(p[0]-q.x,p[1]-q.y);if(d<bd){bd=d;bi=i}});
+  if(bi>=0)return{t:'handle',k,i:bi,moved:0,changed:false};
+  if(C.mv&&inPoly(q.x,q.y,qs))return{t:'body',k,sx:q.x,sy:q.y,sp:qs,moved:0,changed:false}}}
+ return{t:'pan',moved:0}}
+cw.addEventListener('pointerdown',e=>{if(!C||!C.rw)return;try{cw.setPointerCapture(e.pointerId)}catch(_){}
+ const q=cPt(e),now=Date.now();C.ptr.forEach((v,k)=>{if(now-v.t>1500)C.ptr.delete(k)});
+ C.ptr.set(e.pointerId,{x:q.x,y:q.y,t:now});
+ if(C.ptr.size===1)C.drag=cStartDrag(q);
+ else if(C.ptr.size===2){const v=[...C.ptr.values()];C.drag={t:'pinch',d0:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1,s0:C.s,mx:(v[0].x+v[1].x)/2,my:(v[0].y+v[1].y)/2,moved:99}}
+ else C.drag=null});
+cw.addEventListener('pointermove',e=>{if(!C||!C.ptr.has(e.pointerId))return;const q=cPt(e),v=C.ptr.get(e.pointerId),px=v.x,py=v.y;v.x=q.x;v.y=q.y;v.t=Date.now();const d=C.drag;if(!d)return;
+ if(d.t==='pinch'){if(C.ptr.size<2)return;const a=[...C.ptr.values()],dist=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2;
+  C.ox+=mx-d.mx;C.oy+=my-d.my;d.mx=mx;d.my=my;cZoomAt(mx,my,cClamp(d.s0*dist/d.d0)/C.s);cView();return}
+ d.moved+=Math.hypot(q.x-px,q.y-py);
+ if(d.t==='pan'){C.ox+=q.x-px;C.oy+=q.y-py;cView()}
+ else if(d.t==='handle'){if(d.moved<4&&!d.changed)return;const n=cToParent(d.k,q.x,q.y);if(n){d.k.q[d.i]=n;cMark(d.k);d.changed=true;cLayout();cView()}}
+ else if(d.t==='body'){if(d.moved<6&&!d.changed)return;const dx=q.x-d.sx,dy=q.y-d.sy;const ns=d.sp.map(p=>cToParent(d.k,p[0]+dx,p[1]+dy));if(ns.every(Boolean)){d.k.q=ns;cMark(d.k);d.changed=true;cLayout();cView()}}});
+function cUp(e){if(!C||!C.ptr.has(e.pointerId))return;const q=cPt(e);C.ptr.delete(e.pointerId);const d=C.drag;
+ if(C.ptr.size===0){if(d&&(d.t==='handle'||d.t==='body')&&d.changed){cSaveSoon();cList()}else if(d&&d.moved<8&&(d.t==='pan'||d.t==='body'||d.t==='handle'))cTap(q.x,q.y);C.drag=null;cView()}
+ else if(C.ptr.size===1)C.drag={t:'pan',moved:99}}
+cw.addEventListener('pointerup',cUp);cw.addEventListener('pointercancel',cUp);
+cw.addEventListener('wheel',e=>{if(!C)return;e.preventDefault();const q=cPt(e);cZoomAt(q.x,q.y,Math.exp(-e.deltaY*.0015));cView()},{passive:false});
+function cTap(x,y){if(!C.boxes)return;let hit=null;for(let i=C.order.length-1;i>=0;i--){const k=C.order[i],qs=cQuad(k);if(qs&&inPoly(x,y,qs)){hit=k;break}}
+ if(hit)cSelect(hit.id);else{C.sel=null;cParOpts();cView();cList()}}
+$('cfile').addEventListener('change',async e=>{
+ const fs=[...e.target.files];e.target.value='';if(!C||!fs.length)return;
+ if(C.busy)return;C.busy=true;const p=C.p,par=$('cPar').value||'root';let added=0;const nk=[];
+ for(const f of fs){
+  try{C.keepMsg=true;$('cMsg').textContent='Preparing photo '+(added+1)+' of '+fs.length+'...';
+   const blob=await shrink(f,1600);const dim=await new Promise((res,rej)=>{const u=URL.createObjectURL(blob),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res({w:i.naturalWidth,h:i.naturalHeight})};i.onerror=()=>rej(new Error('read'));i.src=u});
+   const k={id:uid(),asset:'',full:'',parent:par,q:[],st:'unplaced',conf:0,w:dim.w,h:dim.h,name:''};
+   const qk=p.id+'|'+k.id;await idbPut(qk,blob);await idbPut(qk,f,true);k.local=localUrl(qk,blob);
+   if(C&&C.p===p){k.q=cDefQ(k)}else{k.q=[[.35,.35],[.65,.35],[.65,.5],[.35,.5]]}
+   p.kids.push(k);nk.push(k);added++;persist(p);
+   if(C&&C.p===p){C.sel=k.id;cBuildEls();cList();cView()}
+  }catch(err){$('cMsg').textContent='Photo failed: '+((err&&(err.message||err.code))||'error');break}}
+ if(C&&C.p===p){C.busy=false;for(const k of nk){if(!C||C.p!==p)break;await cAuto(k)}}
+ if(C&&C.p===p){C.keepMsg=true;setTimeout(()=>{if(C){C.keepMsg=false;cView()}},6000)}});
+const cLoad=u=>new Promise((res,rej)=>{if(!u)return rej(new Error('missing'));const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(new Error('load'));i.src=u});
+async function cAuto(k){
+ const p=C.p,pk=k.parent==='root'?null:p.kids.find(x=>x.id===k.parent),pu=pk?kidUrl(pk):C.rootUrl;let r;
+ try{C.keepMsg=true;$('cMsg').textContent='Placing '+cName(k)+'...';
+  const [pi,ki]=await Promise.all([cLoad(pu),cLoad(kidUrl(k))]);
+  r=await MT.place(pi,ki,f=>{if(C&&C.p===p)$('cMsg').textContent='Placing '+cName(k)+'... '+Math.round(f*100)+'%'})}
+ catch(e){if(C&&C.p===p)$('cMsg').textContent='Cannot place '+cName(k)+': parent photo not available on this phone. Drag the corners.';return}
+ if(!C||C.p!==p)return;
+ if(r.ok){k.q=r.q;k.st='auto';k.conf=r.conf;$('cMsg').textContent=cName(k)+' placed ('+Math.round(r.conf*100)+'%). Check it, drag corners to fix.'}
+ else{k.st='unplaced';$('cMsg').textContent=cName(k)+': no confident match ('+r.inliers+' points). Drag the corners onto it.'}
+ C.dirty=true;cSaveSoon();cLayout();cView();cList()}
+async function cAutoAll(){if(!C||C.busy)return;C.busy=true;const p=C.p;const ks=p.kids.filter(k=>k.st==='unplaced');if(!ks.length){C.busy=false;$('cMsg').textContent='Nothing to place: all details are placed.';return}
+ for(const k of ks){if(!C||C.p!==p)break;await cAuto(k)}if(C&&C.p===p)C.busy=false}
+$('cDone').onclick=cClose;$('cFit').onclick=()=>{if(C)cFit()};$('bComp').onclick=cOpen;
+$('cBox').onclick=()=>{if(!C)return;C.boxes=!C.boxes;$('cBox').classList.toggle('on',C.boxes);cView()};
+$('cMv').onclick=()=>{if(!C)return;C.mv=!C.mv;$('cMv').classList.toggle('on',C.mv);C.keepMsg=true;$('cMsg').textContent=C.mv?'Drag inside the selected box to move all of it.':'Move box off.';setTimeout(()=>{if(C)C.keepMsg=false},3000)};
+$('cAuto').onclick=()=>cAutoAll();
+$('cPar').onchange=()=>{};
+addEventListener('resize',()=>{if(C&&C.rw)cView()});
+// ---------- bar ----------
+function setMode(m){mode=m;$('bMark').classList.toggle('on',m==='add');$('bPan').classList.toggle('on',m==='pan');$('bSel').classList.toggle('on',m==='select');$('cpy').style.display='none';if(m!=='select'){sel.clear();band=null;gMove=false;$('gMove').classList.remove('on')}selUi();if(m==='select')say('Drag a box round dots, or tap dots, to select them.');draw()}
+function selUi(){const n=sel.size;$('gbar').style.display=(mode==='select'&&n)?'flex':'none';$('gcount').textContent=n+' selected';if(mode==='select'&&n)say(n+' selected.');draw()}
+const selPins=()=>[...sel].map(id=>pins.get(id)).filter(Boolean);
+function gStep(dir){const a=selPins().sort((x,y)=>x.n-y.n);if(!a.length)return;const ref=a[0];step(ref,dir);a.forEach(p=>{p.r=ref.r;persist(p)});say(a.length+' set to '+mm(ref)+' mm.');draw()}
+$('gSm').onclick=()=>gStep(-1);$('gBg').onclick=()=>gStep(1);
+$('g300').onclick=()=>{selPins().forEach(p=>{p.r=DEF_R;persist(p)});say('Selected set to 300 mm.');draw()};
+$('gArrow').onclick=()=>{const a=selPins();if(!a.length)return;const allOn=a.every(p=>p.ang!==null&&p.ang!==undefined);const src=a.find(p=>p.ang!==null&&p.ang!==undefined);const ang=allOn?null:(src?src.ang:-Math.PI/2);a.forEach(p=>{p.ang=ang;persist(p)});draw()};
+let gdArm=0;
+$('gDel').onclick=async()=>{const a=selPins();if(!a.length)return;const ph=a.filter(p=>p.asset||p.local).length;
+ if(!gdArm){$('gDel').textContent='Delete '+a.length+(ph?' ('+ph+' with photos)':'')+'? Tap again';gdArm=setTimeout(()=>{gdArm=0;$('gDel').textContent='Delete'},4000);return}
+ clearTimeout(gdArm);gdArm=0;$('gDel').textContent='Delete';
+ a.forEach(p=>{dropPoint(p);pins.delete(p.id);unpersist(p.id)});
+ sel.clear();compact();selUi()};
+$('gMove').onclick=()=>{gMove=!gMove;$('gMove').classList.toggle('on',gMove);say(gMove?'Move group ON: drag anywhere to move the selected dots.':'Move group off.')};
+$('gDone').onclick=()=>setMode('add');
+$('bSel').onclick=()=>setMode(mode==='select'?'add':'select');
+$('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
+$('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){c.style.display='none';return}
+ const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
+$('bBlank').onclick=()=>{
+ const a=[...pins.values()].filter(isBlank).sort((x,y)=>x.n-y.n);
+ if(!a.length){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');say('No blank points.');draw();return}
+ blankIdx++;
+ if(blankIdx>=a.length){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');say(a.length+' blank point'+(a.length>1?'s':'')+' hidden again.');draw();return}
+ showBlank=true;$('bBlank').classList.add('on');
+ const p=a[blankIdx];scale=Math.max(scale,1.2);ox=innerWidth/2-p.x*scale;oy=innerHeight/2-p.y*scale;
+ say('Blank point '+p.n+' ('+(blankIdx+1)+' of '+a.length+'). Tap again for the next.');draw()};
+let rsArm=0;$('bReset').onclick=()=>{if(!rsArm){$('bReset').textContent='Sure? 300 mm';rsArm=setTimeout(()=>{rsArm=0;$('bReset').textContent='Reset sizes'},3000);return}
+ clearTimeout(rsArm);rsArm=0;$('bReset').textContent='Reset sizes';pins.forEach(p=>{p.r=DEF_R;persist(p)});draw();say('All dots set to 300 mm.')};
