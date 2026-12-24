@@ -5,7 +5,7 @@ export const K=200/72;
 let S,cur=null,PXM=200/25.4*10,DEF_R=.15*PXM;     // PXM = plan pixels per metre on site (1:100 until a scale is known); default dot = 300 mm on site
 export function setScale(){PXM=K/(cur?.scale?.m||.0254/72*100);DEF_R=.15*PXM}
 const rOf=p=>p.r||DEF_R;
-const isBlank=p=>!(p.asset||p.local||(p.text&&p.text.trim()));
+const isBlank=p=>!(p.local||p.vlocal||(p.text&&p.text.trim()));
 let showBlank=false,blankIdx=-1;let ed=null;const sel=new Set();let band=null;
 const LADDER=[100,150,200,300,450,600,900,1200];   // dot diameter, mm real
 const mm=p=>Math.round(2*rOf(p)/PXM*1000);
@@ -613,7 +613,7 @@ $('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
 const listOff=()=>{$('cpy').style.display='none';$('bList').textContent='List';$('bList').classList.remove('on')};
 $('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){listOff();return}
  $('bList').textContent='Close list';$('bList').classList.add('on');
- const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
+ const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+(p.vlocal?' [video]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
 function blankOff(){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');$('bBlankX').style.display='none'}
 $('bBlankX').onclick=()=>{blankOff();countMsg();draw()};
 $('bBlank').onclick=()=>{listOff();
