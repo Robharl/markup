@@ -42,7 +42,7 @@ export async function open(c,w,h){
  for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
  for(const r of await S.range('blob',c.id+'/',c.id+'0')){const id=r.id.slice(c.id.length+1),[pid,kid]=id.split('|'),p=pins.get(pid);if(!p)continue;
   if(!kid)p.local=localUrl(id,r.blob);else if(kid==='v')p.vlocal=localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=localUrl(id,r.blob)}}
- await upgrade(c);setMode('add');countMsg()}
+ blankOff();await upgrade(c);setMode('add');countMsg()}
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export function start(){setMode('add');countMsg()}
 export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>(p.vlocal)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':'#1aa34a';
@@ -100,6 +100,8 @@ function hit(sx,sy){
    const dt=Math.hypot(sx-ex,sy-ey);
    if(dt<=Math.max(R*.8,12)&&dt<dd&&dt<bd){best={p,part:'tip'};bd=dt}}
   if(dd<=Math.max(R+3,13)&&dd<bd){best={p,part:'dot'};bd=dd}});
+ if(best)return best;
+ pins.forEach(p=>{const s=toScr(p),dd=Math.hypot(sx-s.x,sy-s.y);if(dd<=24&&dd<bd){best={p,part:'dot',near:true};bd=dd}});   // small dots: a near miss still grabs the dot to move it
  return best;
 }
 
@@ -113,7 +115,8 @@ let gMove=false;
 // ---------- pointer ----------
 cv.addEventListener('pointerdown',e=>{
  cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
- if(P.size>1){drag={kind:'pinch'};return}
+ if(P.size>1){if(drag?.kind==='dot'){drag.p.x=drag.x0;drag.p.y=drag.y0;draw()}   // second finger = zoom, so put the dot back
+  drag={kind:'pinch'};return}
 if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e.clientY,moved:0};return}
  const h=mode==='select'?hitSelectMode(e.clientX,e.clientY):hit(e.clientX,e.clientY);
  if(mode==='select'){
@@ -123,7 +126,7 @@ if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e
        :{kind:'seltap',p:h.p,sx:e.clientX,sy:e.clientY,moved:0}}
   else drag={kind:'band',sx:e.clientX,sy:e.clientY,moved:0};
   return}
- drag=h?{kind:h.part,p:h.p,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
+ drag=h?{kind:h.part,p:h.p,near:h.near,x0:h.p.x,y0:h.p.y,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
 });
 cv.addEventListener('pointermove',e=>{
  if(!P.has(e.pointerId)||!drag)return;
@@ -158,7 +161,7 @@ if(d.kind==='band'){
  if(d.kind==='gdrag'){if(d.dragged){sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)})}else if(e.type==='pointerup'&&d.p){sel.delete(d.p.id)}selUi();return}
  if(d.kind==='gtip'){if(d.changed)sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)});selUi();return}
  if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup')addPin(e.clientX,e.clientY);
- else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup')openSheet(d.p.id)}
+ else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup'){if(d.near&&mode==='add')addPin(e.clientX,e.clientY);else openSheet(d.p.id)}}
  else if(d.kind==='tip'&&d.changed){persist(d.p)}
 }
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -601,12 +604,14 @@ $('bSel').onclick=()=>setMode(mode==='select'?'add':'select');
 $('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
 $('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){c.style.display='none';return}
  const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
+function blankOff(){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');$('bBlankX').style.display='none'}
+$('bBlankX').onclick=()=>{blankOff();countMsg();draw()};
 $('bBlank').onclick=()=>{
  const a=[...pins.values()].filter(isBlank).sort((x,y)=>x.n-y.n);
- if(!a.length){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');say('No blank points.');draw();return}
+ if(!a.length){blankOff();say('No blank points.');draw();return}
  blankIdx++;
- if(blankIdx>=a.length){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');say(a.length+' blank point'+(a.length>1?'s':'')+' hidden again.');draw();return}
- showBlank=true;$('bBlank').classList.add('on');
+ if(blankIdx>=a.length){blankOff();say(a.length+' blank point'+(a.length>1?'s':'')+' hidden again.');draw();return}
+ showBlank=true;$('bBlank').classList.add('on');$('bBlankX').style.display='';
  const p=a[blankIdx];scale=Math.max(scale,1.2);ox=innerWidth/2-p.x*scale;oy=innerHeight/2-p.y*scale;
  say('Blank point '+p.n+' ('+(blankIdx+1)+' of '+a.length+'). Tap again for the next.');draw()};
 let rsArm=0;$('bReset').onclick=()=>{if(!rsArm){$('bReset').textContent='Sure? 300 mm';rsArm=setTimeout(()=>{rsArm=0;$('bReset').textContent='Reset sizes'},3000);return}
