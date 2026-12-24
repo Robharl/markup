@@ -195,7 +195,7 @@ function fillPhoto(){
 function openSheet(id){
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
- $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();$('sheet').style.display='block';
+ $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
 }
 function closeSheet(){clearTimeout(tt);try{$("vid").pause()}catch(e){}const p=pins.get(openId);if(p&&p._dirty){p._dirty=false;persist(p)}openId=null;$('sheet').style.display='none';$('ph').classList.remove('big');draw()}
 let tt=0;
@@ -204,7 +204,8 @@ $('bClose').onclick=closeSheet;
 
 $('bSm').onclick=()=>{const p=pins.get(openId);if(!p)return;step(p,-1);persist(p);draw();$('szl').textContent=mm(p)+' mm'};
 $('bBg').onclick=()=>{const p=pins.get(openId);if(!p)return;step(p,1);persist(p);draw();$('szl').textContent=mm(p)+' mm'};
-$('bArrow').onclick=()=>{const p=pins.get(openId);if(!p)return;p.ang=(p.ang===null||p.ang===undefined)?-Math.PI/2:null;persist(p);draw()};
+const arrowUi=p=>{const on=p.ang!=null;$('bArrow').textContent=on?'Arrow: on':'Arrow: off';$('bArrow').classList.toggle('on',on)};
+$('bArrow').onclick=()=>{const p=pins.get(openId);if(!p)return;p.ang=(p.ang===null||p.ang===undefined)?-Math.PI/2:null;arrowUi(p);persist(p);draw()};
 let delArm=0;
 $('bDel').onclick=async()=>{const p=pins.get(openId);if(!p)return;
  if(!delArm){$('bDel').textContent='Sure? Tap again';delArm=setTimeout(()=>{delArm=0;$('bDel').textContent='Delete point'},3000);return}

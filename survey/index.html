@@ -84,6 +84,7 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 :is(#bar,#sheet,#gbar,#pe,#cm) button{min-height:0;flex:none}#sheet h3{flex:none}
 #sheet{padding-bottom:calc(14px + env(safe-area-inset-bottom))}#gbar{padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 #pe,#cm{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}:is(.drow,#sheet) :is(input,textarea){margin:0;background:#fff;color:#222}
+#sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
 #cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
 body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
 #list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top))}#editplan,#psave{font-size:15px;padding:0 12px}
@@ -134,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 4', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 5', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
