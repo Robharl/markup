@@ -123,7 +123,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
  <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
- <video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
+ <img id="still" alt="Still from the video" style="display:none;width:100%;max-height:36vh;object-fit:contain;background:#000;border-radius:6px;margin-top:4px"><video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
  <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
  <div class="row">
   <button id="bSm">Smaller</button><span id="szl" style="min-width:64px;text-align:center"></span><button id="bBg">Bigger</button>
@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 10', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 11', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -267,7 +267,7 @@ function askNote(m,q){const t=el('textarea',{rows:3,placeholder:'Note'});if(m)t.
   dialog(t,row(el('button',{textContent:m?'Save':'Add note',style:'background:#1f8a4c',onclick:()=>{const x=t.value.trim();if(!x)return;closeDlg();snap();
     if(m)Object.assign(cur.marks.find(k=>k.id===m.id),{text:x});else{const n={id:uid(),type:'note',x:q.x,y:q.y,text:x,...styles.note};cur.marks.push(n);pickNew(n)}save();ui();draw()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
 const pickNew=m=>{setTool('edit');sel=m.id;hint()};
-$('dlg').addEventListener('click',e=>{if(e.target===$('dlg')&&!$('box').textContent.startsWith('Packing'))closeDlg()});   // a tap beside the box closes it
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg')&&!asking&&!$('box').textContent.startsWith('Packing'))closeDlg()});   // a tap beside the box closes it
 let sliding=false;for(const [id,k,f] of [['wr','width',x=>wset(WMIN*(WMAX/WMIN)**(x/1000))],['or','opacity',x=>x/100]]){
   $(id).oninput=e=>{restyle(k,f(+e.target.value),!sliding);sliding=true};$(id).onchange=()=>{sliding=false;if(cur)save()}}
 for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;                // tap for one step, hold to keep going; one undo per press
@@ -459,7 +459,9 @@ new ResizeObserver(size).observe($('stage'));
 /* ===== photo points: points.js holds the points code; it draws and pans through these ===== */
 const planMode=()=>document.body.classList.contains('plan');
 const num2=n=>String(n).padStart(2,'0');
-Pts.init({g,v,dpr,get,put,del,range,rect:()=>$('stage').getBoundingClientRect(),view(s,x,y){const moved=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(moved)sharpen()}});
+let asking=false;
+const ask=(q,yes,no)=>new Promise(ok=>{asking=true;const b=(t,r,c)=>row(el('button',{textContent:t,className:c,onclick:()=>{asking=false;closeDlg();ok(r)}}));dialog(el('p',{textContent:q}),b(yes,true,'go'),b(no,false,''))});
+Pts.init({ask,g,v,dpr,get,put,del,range,rect:()=>$('stage').getBoundingClientRect(),view(s,x,y){const moved=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(moved)sharpen()}});
 const loadImg=b=>new Promise((ok,no)=>{const u=URL.createObjectURL(b),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=()=>{URL.revokeObjectURL(u);no(Error('a photo could not be read'))};i.src=u});
 /* whole project as one zip: Photos, Marked up, Plan, notes. The laptop script unpacks zips that hold survey-project.txt */
 const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
@@ -503,7 +505,8 @@ async function saveProject(){
         if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));await add('Marked up/'+file+' marked.jpg',await withInfo(m,t,data)||m)}};
       await photo(p.id,no,d,{project:name,point:d},txt,d.kids);
       for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    ')];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
-      const vid=p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('  Video: '+f);await add('Videos/'+f,vid)}
+      if(Pts.hasVid(p)){const st=p.still&&await Pts.working(p.id+'|s'),l='  Video: '+(Pts.clipText(p.clip)||'clip')+(p.vlocal?'':'. Full clip: in the Camera app');txt.push(l);if(st)await add('Videos/'+no+' still.jpg',await withInfo(st,name+'\n'+txt[0]+'\n'+l,{project:name,point:d})||st)}
+      const vid=p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
       notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));

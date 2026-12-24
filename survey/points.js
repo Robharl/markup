@@ -5,7 +5,8 @@ export const K=200/72;
 let S,cur=null,PXM=200/25.4*10,DEF_R=.15*PXM;     // PXM = plan pixels per metre on site (1:100 until a scale is known); default dot = 300 mm on site
 export function setScale(){PXM=K/(cur?.scale?.m||.0254/72*100);DEF_R=.15*PXM}
 const rOf=p=>p.r||DEF_R;
-const isBlank=p=>!(p.local||p.vlocal||(p.text&&p.text.trim()));
+const hasVid=p=>p.vlocal||p.still||p.clip;   // a clip kept here, or its still with the time to find the full clip
+const isBlank=p=>!(p.local||hasVid(p)||(p.text&&p.text.trim()));
 let showBlank=false,blankIdx=-1;let ed=null;const sel=new Set();let band=null;
 const LADDER=[100,150,200,300,450,600,900,1200];   // dot diameter, mm real
 const mm=p=>Math.round(2*rOf(p)/PXM*1000);
@@ -21,14 +22,14 @@ function say(t){$('pmt').textContent=t}
 // ---------- storage: point data in the project record, photos and clips as blobs, all on this phone ----------
 const urls=new Map();
 const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''}))});
-const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}))});
+const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...kd(k)}))});
 const bad=e=>{$('sync').textContent='NOT SAVED: '+(e&&(e.message||e.name)||'storage error')};
 const key=id=>cur.id+'/'+id, okey=id=>'o/'+cur.id+'/'+id;           // working copy, and the original as the camera gave it
 async function idbPut(id,blob,orig){try{await S.put('blob',{id:(orig?okey:key)(id),blob:new Blob([await blob.arrayBuffer()],{type:blob.type||'image/jpeg'})});return true}catch(e){bad(e);throw e}}
 const original=async id=>(await S.get('blob',okey(id)))?.blob, working=async id=>(await S.get('blob',key(id)))?.blob;
 function localUrl(id,blob){let u=urls.get(id);if(u)URL.revokeObjectURL(u);u=URL.createObjectURL(blob);urls.set(id,u);return u}
 function dropQueued(id){for(const k of[key(id),okey(id)])S.del('blob',k).catch(bad);const u=urls.get(id);if(u){URL.revokeObjectURL(u);urls.delete(id)}}
-function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');(p.kids||[]).forEach(k=>dropQueued(p.id+'|'+k.id))}
+function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');dropQueued(p.id+'|s');(p.kids||[]).forEach(k=>dropQueued(p.id+'|'+k.id))}
 let saving=false;
 function persist(){if(saving||!cur||S.readonly)return;saving=true;const c=cur;queueMicrotask(()=>{saving=false;if(c!==cur)return;c.points=[...pins.values()].sort((a,b)=>a.n-b.n).map(plain);S.put('marks',c).then(()=>{$('sync').textContent=''},bad)})}
 const unpersist=persist;
@@ -39,15 +40,15 @@ function compact(){const a=[...pins.values()].sort((x,y)=>x.n-y.n);a.forEach((p,
 export function init(shell){S=shell;cx=S.g}
 export async function open(c,w,h){
  shut();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();pins=new Map();cur=c;W=w*K;H=h*K;setScale();
- for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
+ for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,still:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
  for(const r of await S.range('blob',c.id+'/',c.id+'0')){const id=r.id.slice(c.id.length+1),[pid,kid]=id.split('|'),p=pins.get(pid);if(!p)continue;
-  if(!kid)p.local=r.url||localUrl(id,r.blob);else if(kid==='v')p.vlocal=r.url||localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=r.url||localUrl(id,r.blob)}}
+  if(!kid)p.local=r.url||localUrl(id,r.blob);else if(kid==='v')p.vlocal=r.url||localUrl(id,r.blob);else if(kid==='s')p.still=r.url||localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=r.url||localUrl(id,r.blob)}}
  blankOff();await upgrade(c);setMode(S.readonly?'pan':'add');countMsg()}
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export const openPoint=id=>{const p=pins.get(id);if(!p)return;if(ed)peClose();if(C)cClose();const r=S.rect();scale=Math.max(scale,.35);ox=r.left+r.width*.35-p.x*scale;oy=r.top+r.height/2-p.y*scale;draw();openSheet(id)};
 export function start(){setMode('add');countMsg()}
-export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>(p.vlocal)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':'#1aa34a';
-export {plain,original,working,rOf,exifLine};
+export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>hasVid(p)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':'#1aa34a';
+export {hasVid,clipText,plain,original,working,rOf,exifLine};
 /* points made in Survey 1 and 2: first photo becomes the point's photo, the others its detail photos */
 async function upgrade(c){if(!c.pins?.length)return;say('Converting points from the previous version...');
  let n=pins.size;for(const o of c.pins){const id='p'+o.id,p={id,n:++n,x:o.x*K,y:o.y*K,ang:null,r:DEF_R,text:o.note||'',asset:'',dims:[],notes:[],kids:[]};
@@ -179,15 +180,35 @@ function addPin(sx,sy){
  pins.set(id,p);persist(p);countMsg();draw();openSheet(id);
 }
 // ---------- sheet ----------
-function fillVid(){const p=pins.get(openId),v=$('vid');if(!p){v.style.display='none';return}
- const u=p.vlocal||'';
- if(u){if(v.getAttribute('data-u')!==u){v.setAttribute('data-u',u);v.src=u}v.style.display='block';$('bRmVid').style.display='';$('lblVid').textContent='Replace video';$('vmsg').textContent=''}
- else{v.pause();v.removeAttribute('src');v.removeAttribute('data-u');v.load();v.style.display='none';$('bRmVid').style.display='none';$('lblVid').textContent='Add short video'}}
-const VMAX=31*1024*1024;
-$('vfile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';const p=pins.get(openId);if(!f||!p)return;
- if(f.size>VMAX){$('vmsg').textContent='Too big ('+(f.size/1048576).toFixed(0)+' MB, limit 31 MB). Record a shorter clip, about 15 seconds.';return}
- const id=p.id+'|v';$('vmsg').textContent='Saving video...';try{await idbPut(id,f)}catch(e){$('vmsg').textContent='NOT SAVED: '+e.message;return}p.vlocal=localUrl(id,f);persist(p);if(openId===p.id)fillVid();draw()});
-$('bRmVid').onclick=async()=>{const p=pins.get(openId);if(!p)return;p.vlocal=null;dropQueued(p.id+'|v');persist(p);fillVid();draw()};
+const clipText=c=>c?(c.t?'Filmed '+c.t.slice(0,10)+' '+c.t.slice(11,19):'Film time not known')+(c.d?', '+(c.d<60?c.d.toFixed(1)+' s':Math.floor(c.d/60)+' min '+Math.round(c.d%60)+' s'):''):'';
+function fillVid(){const p=pins.get(openId),v=$('vid'),s=$('still');if(!p){v.style.display=s.style.display='none';return}
+ const u=p.vlocal||'',st=!u&&p.still||'';
+ if(u){if(v.getAttribute('data-u')!==u){v.setAttribute('data-u',u);v.src=u}v.style.display='block'}else{v.pause();v.removeAttribute('src');v.removeAttribute('data-u');v.load();v.style.display='none'}
+ if(st){if(s.getAttribute('src')!==st)s.src=st;s.style.display='block'}else{s.removeAttribute('src');s.style.display='none'}
+ const has=hasVid(p);$('bRmVid').style.display=has?'':'none';$('lblVid').textContent=has?'Replace video':'Add short video';
+ $('vmsg').textContent=!has?'':clipText(p.clip)+(p.clip&&!u?'. Still only: the full clip is in the Camera app.':'')}
+/* film time and length from the clip itself (QuickTime header). Apple's local time wins; else the header's UTC time */
+async function clipInfo(f){let o=0,m=null;for(let n=0;n<40&&o+16<=f.size;n++){const h=new DataView(await f.slice(o,o+16).arrayBuffer());let z=h.getUint32(0);const k=h.getUint32(4);if(z===1)z=Number(h.getBigUint64(8));if(z===0)z=f.size-o;if(z<8)break;if(k===0x6d6f6f76){m=new Uint8Array(await f.slice(o,o+Math.min(z,3e7)).arrayBuffer());break}o+=z}
+ if(!m)return{};const s=new TextDecoder('latin1').decode(m),i=s.indexOf('mvhd');if(i<0)return{};const d=new DataView(m.buffer),v1=m[i+4]===1,c=v1?Number(d.getBigUint64(i+8)):d.getUint32(i+8),ts=d.getUint32(i+(v1?24:16)),du=v1?Number(d.getBigUint64(i+28)):d.getUint32(i+20);
+ const a=s.match(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:Z|[+-]\d\d:?\d\d)/);return{t:a?a[0]:c>2082844800?new Date((c-2082844800)*1000).toISOString().slice(0,19)+'Z':'',d:ts?du/ts:0}}
+/* one picture out of the clip */
+function clipStill(f){const v=document.createElement('video'),u=URL.createObjectURL(f);v.muted=true;v.playsInline=true;v.preload='auto';
+ const work=(async()=>{await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(new Error('clip could not be read'));v.src=u;v.load()});try{await v.play();v.pause()}catch(e){}
+  await new Promise(ok=>{v.onseeked=ok;v.currentTime=Math.min(1,(v.duration||1)/2)});const k=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement('canvas');c.width=Math.round(v.videoWidth*k);c.height=Math.round(v.videoHeight*k);c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('no picture')),'image/jpeg',.85))})();
+ return Promise.race([work,timeout(20000)]).finally(()=>{v.removeAttribute('src');v.load();URL.revokeObjectURL(u)})}
+const timeout=ms=>new Promise((_,no)=>setTimeout(()=>no(new Error('took too long')),ms));
+const VMAX=100*1024*1024;
+$('vfile').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';const p=pins.get(openId);if(!f||!p)return;const say2=t=>{if(openId===p.id)$('vmsg').textContent=t};
+ try{say2('Reading the video...');const info=await clipInfo(f).catch(()=>({}));let still=null;try{still=await clipStill(f)}catch(x){}
+  // a clip filmed from this app's own menu may exist nowhere else, so only the user can say it is safe to keep just a still
+  const only=still&&info.t&&await S.ask('Is this clip also in the Photos app on this phone?','Yes: keep a still here only','No, I filmed it here: keep the clip');
+  if(!only&&f.size>VMAX){say2('NOT SAVED: '+(f.size/1048576).toFixed(0)+' MB is too big to keep here (limit 100 MB). Film it with the Camera app instead.');return}
+  const v=p.id+'|v',s=p.id+'|s';say2('Saving...');if(!only)await idbPut(v,f);if(still)await idbPut(s,still);
+  p.clip={t:info.t||'',d:info.d||0,name:f.name||'',size:f.size,kept:!only};if(only){dropQueued(v);p.vlocal=null}else p.vlocal=localUrl(v,f);
+  if(still)p.still=localUrl(s,still);else{dropQueued(s);p.still=null}persist(p);if(openId===p.id)fillVid();draw()}
+ catch(x){say2('NOT SAVED: '+(x.message||x))}});
+$('bRmVid').onclick=()=>{const p=pins.get(openId);if(!p)return;p.vlocal=p.still=null;delete p.clip;dropQueued(p.id+'|v');dropQueued(p.id+'|s');persist(p);fillVid();draw()};
 function fillPhoto(){
  const p=pins.get(openId);if(!p)return;const im=$('ph');
  const u=(p.local||'');
@@ -616,7 +637,7 @@ $('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
 const listOff=()=>{$('cpy').style.display='none';$('bList').textContent='List';$('bList').classList.remove('on')};
 $('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){listOff();return}
  $('bList').textContent='Close list';$('bList').classList.add('on');
- const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+(p.vlocal?' [video]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
+ const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+(hasVid(p)?' [video]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
 function blankOff(){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');$('bBlankX').style.display='none'}
 $('bBlankX').onclick=()=>{blankOff();countMsg();draw()};
 $('bBlank').onclick=()=>{listOff();

@@ -95,7 +95,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
  <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
- <video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
+ <img id="still" alt="Still from the video" style="display:none;width:100%;max-height:45vh;object-fit:contain;background:#000;border-radius:6px;margin-top:4px"><video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
  <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
  <div class="row">
   <button id="bSm">Smaller</button><span id="szl" style="min-width:64px;text-align:center"></span><button id="bBg">Bigger</button>
@@ -122,7 +122,7 @@ function sharpen(){clearTimeout(timer);if(!page)return;timer=setTimeout(async()=
 function size(){const r=$('stage').getBoundingClientRect();c.width=Math.round(r.width*dpr);c.height=Math.round(r.height*dpr);draw();sharpen()}
 function fit(){const w=c.width/dpr,h=c.height/dpr;v.s=Math.min(w/W,h/H);v.x=(w-W*v.s)/2;v.y=(h-H*v.s)/2;draw();sharpen()}
 Pts.init({readonly:true,g,v,dpr,get:async()=>null,put:async()=>{},del:async()=>{},rect:()=>$('stage').getBoundingClientRect(),
-  range:async()=>info.files.map(f=>({id:cur.id+'/'+f.id,url:file(cur.id,f.path)})),
+  range:async()=>info.files.map(f=>({id:cur.id+'/'+f.id,url:f.clip?'clip?s='+encodeURIComponent(cur.id)+'&id='+encodeURIComponent(f.clip)+'&k='+KEY:file(cur.id,f.path)})),
   view(s,x,y){const m=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(m)sharpen()}});
 async function openSurvey(name){
   say('Opening '+name+'...');$('side').textContent='';Pts.shut();page=base=hi=null;
@@ -133,19 +133,20 @@ async function openSurvey(name){
     $('info').textContent=d.points.length+' points, saved '+new Date(d.saved).toLocaleString();side(name)}
   catch(e){say('Could not open '+name+': '+e.message)}}
 function side(name){$('side').replaceChildren(...Pts.list().map(p=>{const b=document.createElement('button'),n=document.createElement('b');b.className='pt';b.dataset.id=p.id;n.textContent=p.n;n.style.background=Pts.col(p);
-  const ex=[p.dims.length&&p.dims.length+' dim'+(p.dims.length>1?'s':''),p.notes.length&&p.notes.length+' note'+(p.notes.length>1?'s':''),p.kids.length&&p.kids.length+' detail'+(p.kids.length>1?'s':''),p.vlocal&&'video'].filter(Boolean).join(', ');
-  b.append(n,p.text||(p.local||p.vlocal?'':'(blank)'));if(ex){const s=document.createElement('div');s.textContent=ex;s.style.color='#666';b.append(s)}
+  const ex=[p.dims.length&&p.dims.length+' dim'+(p.dims.length>1?'s':''),p.notes.length&&p.notes.length+' note'+(p.notes.length>1?'s':''),p.kids.length&&p.kids.length+' detail'+(p.kids.length>1?'s':''),Pts.hasVid(p)&&(info.clips[p.id]?.full?'video':p.vlocal?'video (small copy)':'video (still only)')].filter(Boolean).join(', ');
+  b.append(n,p.text||(p.local||Pts.hasVid(p)?'':'(blank)'));if(ex){const s=document.createElement('div');s.textContent=ex;s.style.color='#666';b.append(s)}
   if(p.local){const i=new Image();i.loading='lazy';i.src=p.local;b.append(i)}b.onclick=()=>Pts.openPoint(p.id);return b}))}
 /* the open point: mark it in the list, and offer the clip to Windows (iPhone clips do not always play in a browser) */
 const win=document.createElement('button');win.id='winvid';win.textContent='Open video in Windows';$('vid').after(win);
-const shown=()=>{const n=+($('sh').textContent.match(/\d+/)||[0])[0],p=$('sheet').style.display==='block'&&Pts.list().find(q=>q.n===n);win.style.display=p&&p.vlocal?'':'none';win.onclick=()=>{const f=info.files.find(f=>f.id===p.id+'|v');api('open?s='+encodeURIComponent(cur.id)+'&f='+encodeURIComponent(f.path),{method:'POST'}).catch(e=>say(e.message))};
+const shown=()=>{const n=+($('sh').textContent.match(/\d+/)||[0])[0],p=$('sheet').style.display==='block'&&Pts.list().find(q=>q.n===n);const q=p&&info.clips[p.id];win.style.display=q&&(q.full||q.kept)?'':'none';win.onclick=()=>api('open?s='+encodeURIComponent(cur.id)+'&id='+encodeURIComponent(p.id),{method:'POST'}).catch(e=>say(e.message));
+  if(q){const t=Pts.clipText({t:q.t,d:q.d})+'. '+(q.full?'Full clip: '+q.full:q.kept?'Small copy from the phone; the full clip is not on this laptop yet.':'Still only; the full clip is not on this laptop yet. Put it in any Pictures folder on OneDrive, then Refresh list.');if($('vmsg').textContent!==t)$('vmsg').textContent=t}
   for(const b of document.querySelectorAll('.pt'))b.classList.toggle('on',!!p&&b.dataset.id===p.id)};
-new MutationObserver(shown).observe($('sheet'),{attributes:true,attributeFilter:['style']});new MutationObserver(shown).observe($('sh'),{childList:true});
+new MutationObserver(shown).observe($('sheet'),{attributes:true,attributeFilter:['style']});new MutationObserver(shown).observe($('sh'),{childList:true});new MutationObserver(shown).observe($('vmsg'),{childList:true});
 for(const id of['ptxt','pl','cl'])new MutationObserver(()=>{for(const t of $(id).querySelectorAll('input,textarea'))t.readOnly=true}).observe($(id),{childList:true});$('ptxt').readOnly=true;$('ptxt').placeholder='No notes';
 $('bEdit').title='Zoom in on the photo with its lines and notes';
 addEventListener('keydown',e=>{if(e.key==='Escape')($('cm').style.display==='flex'?$('cDone'):$('pe').style.display==='flex'?$('peDone'):$('bClose')).click()});
 async function list(keep){const L=await(await api('list')).json();$('pick').replaceChildren(...L.map(s=>new Option(s,s)));if(!L.length){say('No surveys found yet. Save one from the phone app and wait for it to be unpacked.');return}
-  if(keep&&L.includes(keep))$('pick').value=keep;else openSurvey(L[0])}
+  const n=keep&&L.includes(keep)?keep:L[0];$('pick').value=n;openSurvey(n)}
 $('pick').onchange=e=>openSurvey(e.target.value);$('fit').onclick=()=>base&&fit();$('again').onclick=()=>list(cur?.id).catch(e=>say(e.message));
 $('folder').onclick=()=>cur&&api('open?s='+encodeURIComponent(cur.id),{method:'POST'}).catch(e=>say(e.message));
 new ResizeObserver(size).observe($('stage'));setInterval(()=>api('ping').catch(()=>say('The viewer program has stopped. Start it again from the Annotated photos folder.')),20000);
