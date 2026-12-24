@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 13', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 14', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -510,7 +510,7 @@ async function saveProject(){
       notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,saved:when.toISOString(),name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
     await add('survey-project.txt','Photo survey project\r\n');
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
     const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB). Your work is already kept on this phone; this makes a copy for the laptop. Tap Save, then Save to Files > OneDrive - Solution Station > Pictures > Annotated photos.'});
