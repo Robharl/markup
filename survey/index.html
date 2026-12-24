@@ -107,7 +107,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 <div id="sab"></div>
 <textarea id="cpy" readonly></textarea>
 <div id="pe"><div id="pbar"><button id="peDone">Done</button><button id="peLine" class="on">Add line</button><button id="peNote">Add note</button><button id="pePan">Pan</button><button id="peUndo">Undo</button><button id="peFit">Fit</button><button id="peShD" class="on">Dims</button><button id="peShN" class="on">Notes</button><span id="peMsg" style="font-size:13px;color:#555"></span></div><div id="pcw"><canvas id="pc"></canvas></div><div id="pl"></div></div>
-<div id="cm"><div id="cbar"><button id="cDone">Done</button><label class="btn" for="cfile">Add detail photo</label><input id="cfile" type="file" accept="image/*" multiple><select id="cPar" aria-label="Attach new photo to"></select><button id="cFit">Fit</button><button id="cBox" class="on">Boxes</button><button id="cMv">Move box</button><button id="cAuto">Auto-place</button><span id="cMsg" style="font-size:13px;color:#555"></span></div><div id="cw"><div id="cstage"></div></div><svg id="csvg" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg><div id="cl"></div></div>
+<div id="cm"><div id="cbar"><button id="cDone">Done</button><button id="lblDet">Add detail photo</button><input id="cfile" type="file" accept="image/*" multiple><select id="cPar" aria-label="Attach new photo to"></select><button id="cFit">Fit</button><button id="cBox" class="on">Boxes</button><button id="cMv">Move box</button><button id="cAuto">Auto-place</button><span id="cMsg" style="font-size:13px;color:#555"></span></div><div id="cw"><div id="cstage"></div></div><svg id="csvg" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg><div id="cl"></div></div>
 <div id="gbar"><span id="gcount"></span> <button id="gSm">Smaller</button><button id="gBg">Bigger</button><button id="g300">300 mm</button><button id="gArrow">Arrow on/off</button><button id="gMove">Move group</button><button id="gDel" class="danger">Delete</button><button id="gDone">Done</button></div>
 <div id="sheet">
  <div class="row" style="justify-content:space-between;margin-top:0"><h3 id="sh">Point</h3><button id="bClose">Close</button></div>
@@ -115,14 +115,14 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
  <div id="exl" style="font-size:12px;color:#555;margin:2px 0"></div>
  <div class="row" style="margin-top:2px"><label for="lensSel" style="font-size:13px">Lens used:</label> <select id="lensSel" style="font-size:15px;padding:6px"><option value="">not set</option><option>Ultra-wide 0.5x (about 13 mm equiv)</option><option>Main 1x (about 24 mm equiv)</option><option>2x (about 48 mm equiv)</option><option>Telephoto 4x (about 100 mm equiv)</option><option>Telephoto 8x (about 200 mm equiv)</option></select></div>
  <div class="row">
-  <label class="btn" for="file" id="lblPhoto">Take / choose photo</label>
+  <button id="lblPhoto">Take / choose photo</button>
   <input id="file" type="file" accept="image/*">
   <button id="bRmPhoto">Remove photo</button>
   <button id="bEdit">Zoom / dimension lines</button>
   <button id="bComp">Detail photos</button>
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
- <div class="row"><label class="btn" for="vfile" id="lblVid">Add short video</label><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
+ <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
  <video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
  <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
  <div class="row">
@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 5', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 6', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 

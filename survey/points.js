@@ -199,6 +199,7 @@ function openSheet(id){
 }
 function closeSheet(){clearTimeout(tt);try{$("vid").pause()}catch(e){}const p=pins.get(openId);if(p&&p._dirty){p._dirty=false;persist(p)}openId=null;$('sheet').style.display='none';$('ph').classList.remove('big');draw()}
 let tt=0;
+for(const [b,i] of[['lblPhoto','file'],['lblDet','cfile'],['lblVid','vfile']])$(b).onclick=()=>$(i).click();   // a label tap did not open the picker on the iPhone
 $('ptxt').addEventListener('input',()=>{const p=pins.get(openId);if(!p)return;p.text=$('ptxt').value;p._dirty=true;draw();clearTimeout(tt);tt=setTimeout(()=>{p._dirty=false;persist(p)},700)});
 $('bClose').onclick=closeSheet;
 
@@ -554,7 +555,7 @@ function cTap(x,y){if(!C.boxes)return;let hit=null;for(let i=C.order.length-1;i>
  if(hit)cSelect(hit.id);else{C.sel=null;cParOpts();cView();cList()}}
 $('cfile').addEventListener('change',async e=>{
  const fs=[...e.target.files];e.target.value='';if(!C||!fs.length)return;
- if(C.busy)return;C.busy=true;const p=C.p,par=$('cPar').value||'root';let added=0;const nk=[];
+ if(C.busy)return;C.busy=true;C.boxes=true;$('cBox').classList.add('on');const p=C.p,par=$('cPar').value||'root';let added=0;const nk=[];
  for(const f of fs){
   try{C.keepMsg=true;$('cMsg').textContent='Preparing photo '+(added+1)+' of '+fs.length+'...';
    const blob=await shrink(f,1600);const dim=await new Promise((res,rej)=>{const u=URL.createObjectURL(blob),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res({w:i.naturalWidth,h:i.naturalHeight})};i.onerror=()=>rej(new Error('read'));i.src=u});
