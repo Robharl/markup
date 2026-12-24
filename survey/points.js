@@ -475,9 +475,10 @@ function cView(){
  const r=cw.getBoundingClientRect(),vw=r.width,vh=r.height;let top='Main photo';
  C.order.forEach(k=>{const el=C.els.get(k.id);if(!el)return;const q=cQuad(k);if(!q)return;
   const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const bw=Math.max(...xs)-Math.min(...xs);
-  let a=Math.min(1,Math.max(0,(bw/vw-.12)/.18));if(k.st==='unplaced')a=0;
+  const w0=bw/vw*C.s0/C.s,lo=Math.max(.12,1.1*w0),hi=Math.max(.3,1.5*w0);   // never covers the main photo at Fit, fades in on zoom
+  let a=Math.min(1,Math.max(0,(bw/vw-lo)/(hi-lo)));if(k.st==='unplaced')a=0;
   const vis=Math.max(...xs)>0&&Math.min(...xs)<vw&&Math.max(...ys)>0&&Math.min(...ys)<vh;
-  const dg=C.drag,ghost=dg&&(dg.t==='handle'||dg.t==='body')&&dg.k===k&&(dg.changed||dg.moved>=4);
+  const dg=C.drag,ghost=dg&&(dg.t==='handle'||dg.t==='body'||dg.t==='size')&&dg.k===k&&(dg.changed||dg.moved>=4);
   if(ghost){el.style.display='block';el.style.opacity=.5}
   else if(a<=.01||!vis){el.style.display='none'}else{el.style.display='block';el.style.opacity=a}
   if(a>.5&&vis)top=cName(k)});
@@ -485,7 +486,7 @@ function cView(){
  if(C.boxes)C.order.forEach(k=>{const q=cQuadR(k);if(!q)return;const sel=k.id===C.sel,col=sel?'#ffe600':(k.st==='unplaced'?'#ff3b30':'#2ecc71');
   h+='<polygon points="'+q.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')+'" fill="'+(sel?'rgba(255,230,0,.10)':'none')+'" stroke="'+col+'" stroke-width="'+((sel?3:2)*u).toFixed(3)+'"'+(k.st==='unplaced'?' stroke-dasharray="'+(7*u).toFixed(2)+' '+(5*u).toFixed(2)+'"':'')+'/>';
   h+='<text x="'+(q[0][0]+4*u).toFixed(1)+'" y="'+(q[0][1]+16*u).toFixed(1)+'" font-size="'+(14*u).toFixed(2)+'" font-weight="bold" fill="'+col+'" stroke="#000" stroke-width="'+(.5*u).toFixed(3)+'">D'+(C.p.kids.indexOf(k)+1)+'</text>';
-  if(sel)q.forEach(p=>{h+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(11*u).toFixed(2)+'" fill="#ffe600" fill-opacity=".85" stroke="#000" stroke-width="'+(2*u).toFixed(3)+'"/>'})});
+  if(sel&&!C.mv)q.forEach(p=>{h+='<circle cx="'+p[0].toFixed(1)+'" cy="'+p[1].toFixed(1)+'" r="'+(Math.min(11,Math.max(5,Math.hypot(q[2][0]-q[0][0],q[2][1]-q[0][1])/u*.15))*u).toFixed(2)+'" fill="#ffe600" fill-opacity=".85" stroke="#000" stroke-width="'+(2*u).toFixed(3)+'"/>'})});
  csvg.setAttribute('width',C.rw);csvg.setAttribute('height',C.rh);csvg.innerHTML=h;C.view=top;$('cMsg').dataset.v=top;
  if(!C.keepMsg)$('cMsg').textContent='Showing: '+top;}
 function cParOpts(){const sel=$('cPar'),cur=C.sel||'root';sel.innerHTML='';
@@ -529,17 +530,22 @@ function cZoomAt(x,y,f){const ns=cClamp(C.s*f),ff=ns/C.s;C.ox=x-(x-C.ox)*ff;C.oy
 const cPt=e=>{const r=cw.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
 function cStartDrag(q){
  const k=C.boxes&&C.sel?C.p.kids.find(x=>x.id===C.sel):null;
- if(k){const qs=cQuad(k);if(qs){let bi=-1,bd=28;qs.forEach((p,i)=>{const d=Math.hypot(p[0]-q.x,p[1]-q.y);if(d<bd){bd=d;bi=i}});
+ if(k){const qs=cQuad(k);if(qs){if(C.mv)return{t:'body',k,sx:q.x,sy:q.y,sp:qs,moved:0,changed:false};   // moving: corners do not catch, any drag moves the box
+  let bi=-1,bd=Math.min(28,Math.max(14,Math.hypot(qs[2][0]-qs[0][0],qs[2][1]-qs[0][1])*.35));qs.forEach((p,i)=>{const d=Math.hypot(p[0]-q.x,p[1]-q.y);if(d<bd){bd=d;bi=i}});
   if(bi>=0)return{t:'handle',k,i:bi,moved:0,changed:false};
-  if(C.mv&&inPoly(q.x,q.y,qs))return{t:'body',k,sx:q.x,sy:q.y,sp:qs,moved:0,changed:false}}}
+  }}
  return{t:'pan',moved:0}}
 cw.addEventListener('pointerdown',e=>{if(!C||!C.rw)return;try{cw.setPointerCapture(e.pointerId)}catch(_){}
  const q=cPt(e),now=Date.now();C.ptr.forEach((v,k)=>{if(now-v.t>1500)C.ptr.delete(k)});
  C.ptr.set(e.pointerId,{x:q.x,y:q.y,t:now});
  if(C.ptr.size===1)C.drag=cStartDrag(q);
- else if(C.ptr.size===2){const v=[...C.ptr.values()];C.drag={t:'pinch',d0:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1,s0:C.s,mx:(v[0].x+v[1].x)/2,my:(v[0].y+v[1].y)/2,moved:99}}
+ else if(C.ptr.size===2){const v=[...C.ptr.values()],k=C.boxes&&C.mv&&C.sel?C.p.kids.find(x=>x.id===C.sel):null,sp=k&&cQuad(k);if(C.drag&&C.drag.changed)cSaveSoon();
+  if(sp){C.drag={t:'size',k,sp,d0:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1,mx:(v[0].x+v[1].x)/2,my:(v[0].y+v[1].y)/2,moved:99,changed:false};return}
+  C.drag={t:'pinch',d0:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1,s0:C.s,mx:(v[0].x+v[1].x)/2,my:(v[0].y+v[1].y)/2,moved:99}}
  else C.drag=null});
 cw.addEventListener('pointermove',e=>{if(!C||!C.ptr.has(e.pointerId))return;const q=cPt(e),v=C.ptr.get(e.pointerId),px=v.x,py=v.y;v.x=q.x;v.y=q.y;v.t=Date.now();const d=C.drag;if(!d)return;
+ if(d.t==='size'){if(C.ptr.size<2)return;const a=[...C.ptr.values()],f=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)/d.d0,mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2,cx=d.sp.reduce((s,p)=>s+p[0],0)/4,cy=d.sp.reduce((s,p)=>s+p[1],0)/4;   // two fingers size and move the selected box
+  const ns=d.sp.map(p=>cToParent(d.k,cx+(p[0]-cx)*f+mx-d.mx,cy+(p[1]-cy)*f+my-d.my));if(ns.every(Boolean)){d.k.q=ns;cMark(d.k);d.changed=true;cLayout();cView()}return}
  if(d.t==='pinch'){if(C.ptr.size<2)return;const a=[...C.ptr.values()],dist=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),mx=(a[0].x+a[1].x)/2,my=(a[0].y+a[1].y)/2;
   C.ox+=mx-d.mx;C.oy+=my-d.my;d.mx=mx;d.my=my;cZoomAt(mx,my,cClamp(d.s0*dist/d.d0)/C.s);cView();return}
  d.moved+=Math.hypot(q.x-px,q.y-py);
@@ -548,7 +554,7 @@ cw.addEventListener('pointermove',e=>{if(!C||!C.ptr.has(e.pointerId))return;cons
  else if(d.t==='body'){if(d.moved<6&&!d.changed)return;const dx=q.x-d.sx,dy=q.y-d.sy;const ns=d.sp.map(p=>cToParent(d.k,p[0]+dx,p[1]+dy));if(ns.every(Boolean)){d.k.q=ns;cMark(d.k);d.changed=true;cLayout();cView()}}});
 function cUp(e){if(!C||!C.ptr.has(e.pointerId))return;const q=cPt(e);C.ptr.delete(e.pointerId);const d=C.drag;
  if(C.ptr.size===0){if(d&&(d.t==='handle'||d.t==='body')&&d.changed){cSaveSoon();cList()}else if(d&&d.moved<8&&(d.t==='pan'||d.t==='body'||d.t==='handle'))cTap(q.x,q.y);C.drag=null;cView()}
- else if(C.ptr.size===1)C.drag={t:'pan',moved:99}}
+ else if(C.ptr.size===1){if(d&&d.t==='size'&&d.changed){cSaveSoon();cList()}C.drag={t:'none',moved:99};cView()}}
 cw.addEventListener('pointerup',cUp);cw.addEventListener('pointercancel',cUp);
 cw.addEventListener('wheel',e=>{if(!C)return;e.preventDefault();const q=cPt(e);cZoomAt(q.x,q.y,Math.exp(-e.deltaY*.0015));cView()},{passive:false});
 function cTap(x,y){if(!C.boxes)return;let hit=null;for(let i=C.order.length-1;i>=0;i--){const k=C.order[i],qs=cQuad(k);if(qs&&inPoly(x,y,qs)){hit=k;break}}
@@ -576,13 +582,13 @@ async function cAuto(k){
  catch(e){if(C&&C.p===p)$('cMsg').textContent='Cannot place '+cName(k)+': parent photo not available on this phone. Drag the corners.';return}
  if(!C||C.p!==p)return;
  if(r.ok){k.q=r.q;k.st='auto';k.conf=r.conf;$('cMsg').textContent=cName(k)+' placed ('+Math.round(r.conf*100)+'%). Check it, drag corners to fix.'}
- else{k.st='unplaced';$('cMsg').textContent=cName(k)+': no confident match ('+r.inliers+' points). Drag the corners onto it.'}
+ else{k.st='unplaced';$('cMsg').textContent=cName(k)+': no match found. Drag the box onto the spot and pinch to size it. Then tap Move box off and zoom in to see it.';C.boxes=true;$('cBox').classList.add('on');C.sel=k.id;C.mv=true;$('cMv').classList.add('on');cView()}
  C.dirty=true;cSaveSoon();cLayout();cView();cList()}
 async function cAutoAll(){if(!C||C.busy)return;C.busy=true;const p=C.p;const ks=p.kids.filter(k=>k.st==='unplaced');if(!ks.length){C.busy=false;$('cMsg').textContent='Nothing to place: all details are placed.';return}
  for(const k of ks){if(!C||C.p!==p)break;await cAuto(k)}if(C&&C.p===p)C.busy=false}
 $('cDone').onclick=cClose;$('cFit').onclick=()=>{if(C)cFit()};$('bComp').onclick=cOpen;
 $('cBox').onclick=()=>{if(!C)return;C.boxes=!C.boxes;$('cBox').classList.toggle('on',C.boxes);cView()};
-$('cMv').onclick=()=>{if(!C)return;C.mv=!C.mv;$('cMv').classList.toggle('on',C.mv);C.keepMsg=true;$('cMsg').textContent=C.mv?'Drag inside the selected box to move all of it.':'Move box off.';setTimeout(()=>{if(C)C.keepMsg=false},3000)};
+$('cMv').onclick=()=>{if(!C)return;C.mv=!C.mv;$('cMv').classList.toggle('on',C.mv);cView();C.keepMsg=true;$('cMsg').textContent=C.mv?C.sel?'Drag the box to move it, pinch to size it. Zoom works again when this is off.':'Tap a box first, then drag to move it or pinch to size it.':'Move box off.';setTimeout(()=>{if(C)C.keepMsg=false},3000)};
 $('cAuto').onclick=()=>cAutoAll();
 $('cPar').onchange=()=>{};
 addEventListener('resize',()=>{if(C&&C.rw)cView()});
