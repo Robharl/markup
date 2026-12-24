@@ -192,7 +192,7 @@ function fillPhoto(){
  $('bRmPhoto').style.display=u?'inline-block':'none';$('bComp').style.display=u?'inline-block':'none';{const n=(p.kids||[]).length,m=(p.kids||[]).filter(k=>k.st==='unplaced').length;$('bComp').textContent='Detail photos'+(n?' ('+n+(m?', '+m+' not placed':'')+')':'')}$('bEdit').style.display=u?'inline-block':'none';
  $('exl').textContent=u?exifLine(p.exif):'';$('lensSel').value=p.lens||'';$('lensSel').parentNode.style.display=u?'flex':'none';
 }
-function openSheet(id){
+function openSheet(id){listOff();
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
  $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
@@ -593,7 +593,7 @@ $('cAuto').onclick=()=>cAutoAll();
 $('cPar').onchange=()=>{};
 addEventListener('resize',()=>{if(C&&C.rw)cView()});
 // ---------- bar ----------
-function setMode(m){mode=m;$('bMark').classList.toggle('on',m==='add');$('bPan').classList.toggle('on',m==='pan');$('bSel').classList.toggle('on',m==='select');$('cpy').style.display='none';if(m!=='select'){sel.clear();band=null;gMove=false;$('gMove').classList.remove('on')}selUi();if(m==='select')say('Drag a box round dots, or tap dots, to select them.');draw()}
+function setMode(m){mode=m;$('bMark').classList.toggle('on',m==='add');$('bPan').classList.toggle('on',m==='pan');$('bSel').classList.toggle('on',m==='select');listOff();if(m!=='select'){sel.clear();band=null;gMove=false;$('gMove').classList.remove('on')}selUi();if(m==='select')say('Drag a box round dots, or tap dots, to select them.');draw()}
 function selUi(){const n=sel.size;$('gbar').style.display=(mode==='select'&&n)?'flex':'none';$('gcount').textContent=n+' selected';if(mode==='select'&&n)say(n+' selected.');draw()}
 const selPins=()=>[...sel].map(id=>pins.get(id)).filter(Boolean);
 function gStep(dir){const a=selPins().sort((x,y)=>x.n-y.n);if(!a.length)return;const ref=a[0];step(ref,dir);a.forEach(p=>{p.r=ref.r;persist(p)});say(a.length+' set to '+mm(ref)+' mm.');draw()}
@@ -610,11 +610,13 @@ $('gMove').onclick=()=>{gMove=!gMove;$('gMove').classList.toggle('on',gMove);say
 $('gDone').onclick=()=>setMode('add');
 $('bSel').onclick=()=>setMode(mode==='select'?'add':'select');
 $('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
-$('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){c.style.display='none';return}
+const listOff=()=>{$('cpy').style.display='none';$('bList').textContent='List';$('bList').classList.remove('on')};
+$('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){listOff();return}
+ $('bList').textContent='Close list';$('bList').classList.add('on');
  const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
 function blankOff(){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');$('bBlankX').style.display='none'}
 $('bBlankX').onclick=()=>{blankOff();countMsg();draw()};
-$('bBlank').onclick=()=>{
+$('bBlank').onclick=()=>{listOff();
  const a=[...pins.values()].filter(isBlank).sort((x,y)=>x.n-y.n);
  if(!a.length){blankOff();say('No blank points.');draw();return}
  blankIdx++;

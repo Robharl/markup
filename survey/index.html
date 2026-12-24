@@ -87,7 +87,7 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 #sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
 #cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
 body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
-#list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top))}#editplan,#psave{font-size:15px;padding:0 12px}
+#list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 </style></head><body>
 <header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 8', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 9', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
