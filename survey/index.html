@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 7', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 8', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -267,6 +267,7 @@ function askNote(m,q){const t=el('textarea',{rows:3,placeholder:'Note'});if(m)t.
   dialog(t,row(el('button',{textContent:m?'Save':'Add note',style:'background:#1f8a4c',onclick:()=>{const x=t.value.trim();if(!x)return;closeDlg();snap();
     if(m)Object.assign(cur.marks.find(k=>k.id===m.id),{text:x});else{const n={id:uid(),type:'note',x:q.x,y:q.y,text:x,...styles.note};cur.marks.push(n);pickNew(n)}save();ui();draw()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
 const pickNew=m=>{setTool('edit');sel=m.id;hint()};
+$('dlg').addEventListener('click',e=>{if(e.target===$('dlg')&&!$('box').textContent.startsWith('Packing'))closeDlg()});   // a tap beside the box closes it
 let sliding=false;for(const [id,k,f] of [['wr','width',x=>wset(WMIN*(WMAX/WMIN)**(x/1000))],['or','opacity',x=>x/100]]){
   $(id).oninput=e=>{restyle(k,f(+e.target.value),!sliding);sliding=true};$(id).onchange=()=>{sliding=false;if(cur)save()}}
 for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;                // tap for one step, hold to keep going; one undo per press
@@ -509,9 +510,9 @@ async function saveProject(){
     await add('survey-data.json',JSON.stringify({app:VERSION,saved:when.toISOString(),name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
     await add('survey-project.txt','Photo survey project\r\n');
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
-    const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB). Tap Save, then Save to Files > OneDrive > Pictures > Annotated photos.'});
+    const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB). Your work is already kept on this phone; this makes a copy for the laptop. Tap Save, then Save to Files > OneDrive - Solution Station > Pictures > Annotated photos.'});
     const down=()=>{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
-    dialog(note,row(el('button',{textContent:'Save',style:'background:#1f8a4c',onclick:async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else down();closeDlg()}catch(e){if(e.name!=='AbortError')note.textContent='Could not share: '+e.message}}})),row(el('button',{textContent:'Close',onclick:closeDlg})))}
+    dialog(note,row(el('button',{textContent:'Save',style:'background:#1f8a4c',onclick:async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else down();closeDlg()}catch(e){if(e.name!=='AbortError')note.textContent='Could not share: '+e.message}}})),row(el('button',{textContent:'Not now, back to points',onclick:closeDlg})))}
   catch(e){dialog(el('p',{textContent:'Could not pack the project: '+e.message}),row(el('button',{textContent:'Close',onclick:closeDlg})))}
 }
 /* ===== modes ===== */
