@@ -81,7 +81,8 @@ export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S
    const a=p.ang,hl=R*.75;cx.beginPath();cx.moveTo(ex+Math.cos(a)*R*.3,ey+Math.sin(a)*R*.3);
    cx.lineTo(ex-Math.cos(a-.5)*hl,ey-Math.sin(a-.5)*hl);cx.lineTo(ex-Math.cos(a+.5)*hl,ey-Math.sin(a+.5)*hl);cx.closePath();cx.fill();
   }
-  if(drag&&drag.armed&&drag.p===p){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(12,R*.7),0,7);cx.lineWidth=4;cx.strokeStyle='#0066ff';cx.stroke()}   // held: ready to move
+  if(held===p.id||drag&&drag.armed&&drag.p===p){const t=handleAt(p);cx.strokeStyle=cx.fillStyle='#0066ff';cx.lineWidth=3;if(t){cx.beginPath();cx.moveTo(s.x+Math.cos(p.ang)*(R+Math.max(12,R*.7)),s.y+Math.sin(p.ang)*(R+Math.max(12,R*.7)));cx.lineTo(t.x,t.y);cx.stroke();cx.beginPath();cx.arc(t.x,t.y,14,0,7);cx.fill()}
+   cx.beginPath();cx.arc(s.x,s.y,R+Math.max(12,R*.7),0,7);cx.lineWidth=4;cx.strokeStyle='#0066ff';cx.stroke()}   // held: ready to move
   if(showBlank&&noPic(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
   if(sel.has(p.id)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(5,R*.45),0,7);cx.lineWidth=3;cx.strokeStyle='#0066ff';cx.stroke()}
   const col2=col(p);
@@ -117,7 +118,13 @@ function hitSelectMode(sx,sy){
  [true,false].forEach(wantSel=>{if(best)return;pins.forEach(p=>{if(sel.has(p.id)!==wantSel)return;const s=toScr(p),R=Math.max(rOf(p)*scale,5),d=Math.hypot(sx-s.x,sy-s.y);if(d<=Math.max(R+6,18)&&d<bd){best={p,part:'dot'};bd=d}})});
  return best||hit(sx,sy);
 }
-let gMove=false;const HOLD=400;cv.addEventListener('contextmenu',e=>e.preventDefault());
+let gMove=false;const HOLD=400,STAY=2000,HANDLE=64;
+// after a press and hold the point stays selected for STAY ms, so the finger can be lifted and the dot or the long arrow handle dragged in the clear
+let held=null,heldT=0;
+function drop(){clearTimeout(heldT);if(held){held=null;countMsg();draw()}}
+function keep(p){held=p.id;clearTimeout(heldT);heldT=setTimeout(drop,STAY);say(p.ang==null?'Drag the dot.':'Drag dot or handle.');draw()}
+function handleAt(p){if(p.ang==null)return null;const s=toScr(p),l=Math.max(rOf(p)*scale,5)+HANDLE;return{x:s.x+Math.cos(p.ang)*l,y:s.y+Math.sin(p.ang)*l}}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- pointer ----------
 cv.addEventListener('pointerdown',e=>{
  cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -134,9 +141,13 @@ if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e
   return}
  if(S.readonly){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}
  if(mode==='pan'){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}   // Pan never moves or opens a point
+ if(held){clearTimeout(heldT);const p=pins.get(held);
+  if(p){const s=toScr(p),t=handleAt(p),a=Math.hypot(e.clientX-s.x,e.clientY-s.y),b=t?Math.hypot(e.clientX-t.x,e.clientY-t.y):1e9;
+   if(Math.min(a,b)<=32){drag={kind:b<a?'tip':'dot',p,again:true,armed:true,x0:p.x,y0:p.y,sx:e.clientX,sy:e.clientY,moved:0};draw();return}}
+  drop()}
  // Add/Edit: adding a point, moving one or turning its arrow needs a press and hold; a quick drag just pans, a quick tap opens a point
  const d=drag=h?{kind:h.part,p:h.p,near:h.near,x0:h.p.x,y0:h.p.y,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
- setTimeout(()=>{if(drag===d&&d.moved<=10){d.armed=true;say(d.kind==='bg'?'Let go to add a point here.':'Point '+d.p.n+(d.kind==='tip'?': drag to turn the arrow.':': drag to move it.'));draw()}},HOLD);
+ setTimeout(()=>{if(drag===d&&d.moved<=10){d.armed=true;say(d.kind==='bg'?'Let go to add a point.':'Point '+d.p.n+': drag or let go.');draw()}},HOLD);
 });
 cv.addEventListener('pointermove',e=>{
  if(!P.has(e.pointerId)||!drag)return;
@@ -155,14 +166,14 @@ if(drag.kind==='band'){if(drag.moved>10){band={x0:drag.sx,y0:drag.sy,x1:nx,y1:ny
  if((drag.kind==='dot'||drag.kind==='tip')&&!drag.armed){if(drag.moved<=10)return;drag.kind='bg'}
  if(drag.kind==='bg'&&drag.armed&&drag.moved>10){drag.armed=false;countMsg()}
  if(drag.kind==='bg'){if(mode==='pan'||drag.moved>10){ox+=nx-o.x;oy+=ny-o.y;draw()}}
- else if(drag.kind==='dot'){if(drag.moved>10){const q=toImg(nx,ny);drag.p.x=q.x;drag.p.y=q.y;drag.dragged=true;draw()}}
- else if(drag.kind==='tip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;
+ else if(drag.kind==='dot'){if(drag.moved>10||drag.dragged){drag.p.x=drag.x0+(nx-drag.sx)/scale;drag.p.y=drag.y0+(ny-drag.sy)/scale;drag.dragged=true;draw()}}
+ else if(drag.kind==='tip'){if(drag.moved<=6&&!drag.changed)return;const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;
   if(Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2){drag.p.ang=null}else{drag.p.ang=Math.atan2(dy,dx)}drag.changed=true;draw()}
 });
 function up(e){
  if(!P.has(e.pointerId))return;P.delete(e.pointerId);
  if(!drag)return;
- if(drag.kind==='pinch'){if(P.size==0)drag=null;return}
+ if(drag.kind==='pinch'){if(P.size==0){drag=null;if(held&&pins.get(held))keep(pins.get(held))}return}
  const d=drag;drag=null;
 if(d.kind==='band'){
   if(d.moved>10&&band){const x0=Math.min(band.x0,band.x1),x1=Math.max(band.x0,band.x1),y0=Math.min(band.y0,band.y1),y1=Math.max(band.y0,band.y1);
@@ -173,10 +184,12 @@ if(d.kind==='band'){
  if(d.kind==='gdrag'){if(d.dragged){sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)})}else if(e.type==='pointerup'&&d.p){sel.delete(d.p.id)}selUi();return}
  if(d.kind==='gtip'){if(d.changed)sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)});selUi();return}
  if(S.readonly){if(d.p&&d.moved<=10&&e.type==='pointerup')openSheet(d.p.id);return}
+ if(d.armed&&(d.kind==='dot'||d.kind==='tip')){if(d.dragged||d.changed)persist(d.p);
+  if(d.again&&d.kind==='dot'&&!d.dragged&&e.type==='pointerup'){drop();openSheet(d.p.id)}else keep(d.p);return}
  if(d.armed){countMsg();draw()}
  if(d.kind==='bg'&&d.moved<=10&&mode==='pan'&&d.p&&e.type==='pointerup')say('Pan is on. Tap Add/Edit to open or move points.');
- else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else say('Press and hold to add a point.')}
- else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup'){if(d.near&&d.armed&&mode==='add')addPin(e.clientX,e.clientY);else openSheet(d.p.id)}}
+ else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else say('Press and hold to add.')}
+ else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup')openSheet(d.p.id)}
  else if(d.kind==='tip'&&d.changed){persist(d.p)}
 }
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
@@ -228,7 +241,7 @@ function fillPhoto(){
  $('exl').textContent=u?exifLine(p.exif):'';$('lensSel').value=p.lens||'';$('lensSel').parentNode.style.display=u?'flex':'none';
 }
 let openedAt=0;
-function openSheet(id){listOff();openedAt=Date.now();
+function openSheet(id){listOff();clearTimeout(heldT);held=null;openedAt=Date.now();
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
  $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
@@ -634,7 +647,7 @@ $('cAuto').onclick=()=>cAutoAll();
 $('cPar').onchange=()=>{};
 addEventListener('resize',()=>{if(C&&C.rw)cView()});
 // ---------- bar ----------
-function setMode(m){mode=m;$('bMark').classList.toggle('on',m==='add');$('bPan').classList.toggle('on',m==='pan');$('bSel').classList.toggle('on',m==='select');listOff();if(m!=='select'){sel.clear();band=null;gMove=false;$('gMove').classList.remove('on')}selUi();if(m==='select')say('Drag a box round dots, or tap dots, to select them.');draw()}
+function setMode(m){mode=m;clearTimeout(heldT);held=null;$('bMark').classList.toggle('on',m==='add');$('bPan').classList.toggle('on',m==='pan');$('bSel').classList.toggle('on',m==='select');listOff();if(m!=='select'){sel.clear();band=null;gMove=false;$('gMove').classList.remove('on')}selUi();if(m==='select')say('Drag a box round dots, or tap dots, to select them.');draw()}
 function selUi(){const n=sel.size;$('gbar').style.display=(mode==='select'&&n)?'flex':'none';$('gcount').textContent=n+' selected';if(mode==='select'&&n)say(n+' selected.');draw()}
 const selPins=()=>[...sel].map(id=>pins.get(id)).filter(Boolean);
 function gStep(dir){const a=selPins().sort((x,y)=>x.n-y.n);if(!a.length)return;const ref=a[0];step(ref,dir);a.forEach(p=>{p.r=ref.r;persist(p)});say(a.length+' set to '+mm(ref)+' mm.');draw()}
