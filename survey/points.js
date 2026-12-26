@@ -133,7 +133,7 @@ if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e
   else drag={kind:'band',sx:e.clientX,sy:e.clientY,moved:0};
   return}
  if(S.readonly){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}
- if(mode==='pan'){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}   // Pan never moves a point
+ if(mode==='pan'){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}   // Pan never moves or opens a point
  // Add/Edit: adding a point, moving one or turning its arrow needs a press and hold; a quick drag just pans, a quick tap opens a point
  const d=drag=h?{kind:h.part,p:h.p,near:h.near,x0:h.p.x,y0:h.p.y,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
  setTimeout(()=>{if(drag===d&&d.moved<=10){d.armed=true;say(d.kind==='bg'?'Let go to add a point here.':'Point '+d.p.n+(d.kind==='tip'?': drag to turn the arrow.':': drag to move it.'));draw()}},HOLD);
@@ -174,7 +174,7 @@ if(d.kind==='band'){
  if(d.kind==='gtip'){if(d.changed)sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)});selUi();return}
  if(S.readonly){if(d.p&&d.moved<=10&&e.type==='pointerup')openSheet(d.p.id);return}
  if(d.armed){countMsg();draw()}
- if(d.kind==='bg'&&d.moved<=10&&mode==='pan'&&d.p&&e.type==='pointerup')openSheet(d.p.id);
+ if(d.kind==='bg'&&d.moved<=10&&mode==='pan'&&d.p&&e.type==='pointerup')say('Pan is on. Tap Add/Edit to open or move points.');
  else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else say('Press and hold to add a point.')}
  else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup'){if(d.near&&d.armed&&mode==='add')addPin(e.clientX,e.clientY);else openSheet(d.p.id)}}
  else if(d.kind==='tip'&&d.changed){persist(d.p)}
