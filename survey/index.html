@@ -35,7 +35,7 @@ canvas{-webkit-touch-callout:none;position:absolute;inset:0;width:100%;height:10
 #msg:empty{display:none}
 #list{position:absolute;inset:0;background:#1c2430;padding:14px;overflow:auto;display:none}
 #list.show{display:block}#list button{display:block;width:100%;text-align:left;margin:0 0 10px;padding:12px 14px;overflow-wrap:anywhere}
-#off{font-size:13px;color:#ffc861;white-space:nowrap}#off.ok{color:#7ddc98}
+#off{font-size:13px;color:#ffc861;white-space:nowrap}#off.ok{color:#7ddc98}#cp{font-size:13px;color:#ffc861;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#cp.ok{color:#7ddc98}
 .go{background:#1f8a4c}
 body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 #dlg{position:fixed;z-index:40;color:#fff}
@@ -89,7 +89,7 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
 #list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 </style></head><body>
-<header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
+<header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div><div id="cp"></div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
  <button id="bMark" class="on">Add/Edit</button>
  <button id="bPan">Pan</button>
@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='pan', draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 15', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 16', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -144,9 +144,12 @@ const db=await new Promise((ok,no)=>{const r=indexedDB.open('survey',2);
   r.onupgradeneeded=()=>{for(const s of['pdf','marks','photo','blob'])if(!r.result.objectStoreNames.contains(s))r.result.createObjectStore(s,{keyPath:'id'})};r.onblocked=()=>msg('Close the other open copy of this app first.');
   r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}).catch(e=>{msg('Storage is not available: '+e);throw e});
 const get=(s,k)=>new Promise((ok,no)=>{const r=db.transaction(s).objectStore(s)[k===undefined?'getAll':'get'](k);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const put=(s,o)=>new Promise((ok,no)=>{const t=db.transaction(s,'readwrite');t.objectStore(s).put(o);t.oncomplete=ok;t.onerror=t.onabort=()=>no(t.error)});
+const put=(s,o)=>new Promise((ok,no)=>{const t=db.transaction(s,'readwrite');t.objectStore(s).put(o);t.oncomplete=()=>{if(s==='blob'&&cur)cur.rev=(cur.rev||0)+1;ok();if(s==='marks')copyState()};t.onerror=t.onabort=()=>no(t.error)});
 const del=(s,k)=>new Promise((ok,no)=>{const t=db.transaction(s,'readwrite');t.objectStore(s).delete(k);t.oncomplete=ok;t.onerror=()=>no(t.error)});
 const range=(s,a,b)=>new Promise((ok,no)=>{const r=db.transaction(s).objectStore(s).getAll(IDBKeyRange.bound(a,b,false,true));r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+/* has the current work been copied out of the phone with Save? the app cannot see whether OneDrive has uploaded it */
+const sig=()=>crc32(new TextEncoder().encode(JSON.stringify([cur.rev||0,cur.marks,cur.points||[]]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
+function copyState(){const e=$('cp');if(!cur){e.textContent='';return}const k=cur.copied,same=k&&k.sig===sig();e.className=same?'ok':'';e.textContent=!k?'No copy saved yet':same?'Copy saved '+hhmm(k.t):'Changed since '+hhmm(k.t)}
 const save=()=>put('marks',cur).catch(e=>msg('NOT SAVED: '+e));
 
 function draw(){
@@ -316,7 +319,7 @@ async function openDoc(id){
     cur=await get('marks',id)||{id,marks:[]};if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=null;vi=-1;W=vp.width;H=vp.height;
     const k=2600/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);
     await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
-    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');$('name').textContent=rec.name;try{localStorage.sv_last=id}catch{}
+    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');$('name').textContent=rec.name;copyState();try{localStorage.sv_last=id}catch{}
     setTool('pan');msg(doc.numPages>1?'This PDF has '+doc.numPages+' pages; showing page 1 only.':'');ui();size();fit();
   }catch(e){msg('Could not open: '+e.message);draw()}
 }
@@ -505,37 +508,44 @@ async function withInfo(blob,text,data){
   const parts=[u.subarray(0,2)],tag=o=>String.fromCharCode(...u.subarray(o+4,o+33));let o=2,done=false;const ins=()=>{if(!done){done=true;const n=seg.length+2;parts.push(new Uint8Array([0xFF,0xE1,n>>8,n&255]),seg)}};
   while(o<u.length-4&&u[o]===0xFF&&(u[o+1]===0xE0||u[o+1]===0xE1)){const n=2+(u[o+2]<<8|u[o+3]),t=tag(o);if(t!==ID){if(!(u[o+1]===0xE0||t.startsWith('Exif')))ins();parts.push(u.subarray(o,o+n))}o+=n}
   ins();parts.push(u.subarray(o));return new Blob(parts,{type:'image/jpeg'})}
-async function saveProject(){
-  const name=$('name').textContent.replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Project',when=new Date(),top=name+' '+when.getFullYear()+'-'+num2(when.getMonth()+1)+'-'+num2(when.getDate())+' '+num2(when.getHours())+num2(when.getMinutes());
+/* small copy: every photo reduced, no originals, clips or original plan; for sending over a poor signal */
+async function smaller(b){const i=await loadImg(b),k=Math.min(1,1400/Math.max(i.naturalWidth,i.naturalHeight)),q=document.createElement('canvas');q.width=Math.round(i.naturalWidth*k);q.height=Math.round(i.naturalHeight*k);q.getContext('2d').drawImage(i,0,0,q.width,q.height);const o=await new Promise(ok=>q.toBlob(ok,'image/jpeg',.72));q.width=0;return o&&o.size<b.size?o:b}
+function chooseSave(){dialog(el('p',{textContent:'What do you want to save?'}),
+  row(el('button',{textContent:'Full copy',className:'go',onclick:()=>saveProject()})),el('p',{textContent:'Everything at full size, for your records and the laptop.'}),
+  row(el('button',{textContent:'Small copy for Claude',onclick:()=>saveProject(true)})),el('p',{textContent:'Reduced photos, notes and plan. Much quicker on a poor signal. No videos.'}),
+  row(el('button',{textContent:'Cancel',onclick:closeDlg})))}
+async function saveProject(small){
+  const name=$('name').textContent.replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Project',when=new Date(),top=name+' '+when.getFullYear()+'-'+num2(when.getMonth()+1)+'-'+num2(when.getDate())+' '+num2(when.getHours())+num2(when.getMinutes())+(small?' small':'');
   const list=[],notes=[name,''],prog=el('p',{textContent:'Packing the project…'}),jpg=c=>new Promise(ok=>c.toBlob(b=>{c.width=0;ok(b)},'image/jpeg',.9));
   const add=async(n,b)=>{if(typeof b==='string')b=new Blob([b]);list.push({name:top+'/'+n,data:b,crc:crc32(new Uint8Array(await b.arrayBuffer()))})};
   const info=(q,ind)=>[...q.dims.map((d,i)=>ind+'Dimension '+(i+1)+' = '+(d.t||'?')),...q.notes.map((d,i)=>ind+'Note N'+(i+1)+' = '+(d.t||'?'))];
   dialog(prog);
   try{
-    const points=Pts.list();
+    const points=Pts.list(),bare=[],mark=sig(),me=cur,same=me.copied?.sig===mark;
     for(const p of points){const no='P'+num2(p.n),d=Pts.plain(p);prog.textContent='Packing point '+p.n+' of '+points.length+'…';
       const txt=['Point '+p.n+': '+(p.text||''),...info(d,'  '),...(p.lens?['  Lens: '+p.lens]:[]),...(p.exif&&!p.exif.err?['  Camera: '+Pts.exifLine(p.exif)]:[])];
-      const photo=async(id,file,q,data,lines,kids)=>{const w=await Pts.working(id),src=await Pts.original(id)||w;if(!w)return;const t=name+'\n'+lines.join('\n');
+      const photo=async(id,file,q,data,lines,kids)=>{const w=await Pts.working(id),src=small?w&&await smaller(w):await Pts.original(id)||w;if(!w)return;const t=name+'\n'+lines.join('\n');
         const j=await withInfo(src,t,data);if(j)await add('Photos/'+file+'.jpg',j);else{await add('Photos/'+file+(src.type.includes('png')?'.png':src.type.includes('hei')?'.heic':'.bin'),src);await add('Photos/'+file+' copy.jpg',await withInfo(w,t,data)||w)}
-        if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));await add('Marked up/'+file+' marked.jpg',await withInfo(m,t,data)||m)}};
+        if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));const mm=small?await smaller(m):m;await add('Marked up/'+file+' marked.jpg',await withInfo(mm,t,data)||mm)}};
       await photo(p.id,no,d,{project:name,point:d},txt,d.kids);
       for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    '),...(k.exif&&!k.exif.err?['    Camera: '+Pts.exifLine(k.exif)]:[])];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
       if(Pts.hasVid(p)){const st=p.still&&await Pts.working(p.id+'|s'),l='  Video: '+(Pts.clipText(p.clip)||'clip')+(p.vlocal?'':'. Full clip: in the Camera app');txt.push(l);if(st)await add('Videos/'+no+' still.jpg',await withInfo(st,name+'\n'+txt[0]+'\n'+l,{project:name,point:d})||st)}
-      const vid=p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
-      notes.push(...txt)}
-    prog.textContent='Packing the plan…';const pdf=await buildPdf();await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
+      const vid=!small&&p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
+      if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
+    prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
     await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
-    await add('survey-project.txt','Photo survey project\r\n');
+    if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
-    const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB). Your work is already kept on this phone; this makes a copy for the laptop. Tap Save, then Save to Files > OneDrive - Solution Station > Pictures > Annotated photos.'});
+    const note=el('p',{textContent:(small?'SMALL COPY. ':same?'NOTHING HAS CHANGED since the copy saved at '+hhmm(me.copied.t)+'. ':'')+points.length+' point'+(points.length===1?'':'s')+'. '+(bare.length?'No photo on point '+bare.join(', ')+'. ':'')+f.name+', '+(f.size/1048576).toFixed(1)+' MB. Your work is already kept on this phone; this makes a copy. '+(small?'Tap Save, then send it straight to the Claude app if it is listed, or Save to Files and attach it to the chat.':'Tap Save, then Save to Files, and choose the folder.')});
+    const done=async()=>{if(small)return dialog(el('p',{textContent:'Small copy handed to the iPhone. It does not replace a full copy.'}),row(el('button',{textContent:'OK',className:'go',onclick:closeDlg})));me.copied={t:when.getTime(),sig:mark};await put('marks',me);dialog(el('p',{textContent:'Copy handed to the iPhone at '+hhmm(when)+'.'}),el('p',{textContent:'If you chose OneDrive, it uploads by itself when there is signal. Until then the Files app can show it as waiting. This app cannot see when the upload has finished.'}),row(el('button',{textContent:'OK',className:'go',onclick:closeDlg})))};
     const down=()=>{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)};
-    dialog(note,row(el('button',{textContent:'Save',style:'background:#1f8a4c',onclick:async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else down();closeDlg()}catch(e){if(e.name!=='AbortError')note.textContent='Could not share: '+e.message}}})),row(el('button',{textContent:'Not now, back to points',onclick:closeDlg})))}
+    dialog(note,row(el('button',{textContent:'Save',style:'background:#1f8a4c',onclick:async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else down();await done()}catch(e){note.textContent=e.name==='AbortError'?'NOT SAVED: no copy was made, because the share screen was closed. Tap Save to try again.':'NOT SAVED: '+e.message}}})),row(el('button',{textContent:'Not now, back to points',onclick:closeDlg})))}
   catch(e){dialog(el('p',{textContent:'Could not pack the project: '+e.message}),row(el('button',{textContent:'Close',onclick:closeDlg})))}
 }
 /* ===== modes ===== */
 function setMode(plan){if(!page)return;endRoute();$('sty').classList.remove('show');if(plan)Pts.shut();document.body.classList.toggle('plan',plan);setTool('pan');msg(plan?'Edit plan: photo points are locked.':'');if(!plan)Pts.start()}
-$('editplan').onclick=()=>setMode(true);$('doneplan').onclick=()=>setMode(false);$('psave').onclick=()=>{if(page){Pts.shut();Pts.start();saveProject()}};
+$('editplan').onclick=()=>setMode(true);$('doneplan').onclick=()=>setMode(false);$('psave').onclick=()=>{if(page){Pts.shut();Pts.start();chooseSave()}};
 
 if('serviceWorker' in navigator)(navigator.serviceWorker.controller&&navigator.serviceWorker.addEventListener('controllerchange',()=>msg('Update downloaded. Close and reopen the app to use it.'))),navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('off').textContent='Offline ready';$('off').className='ok'}).catch(e=>$('off').textContent='Offline failed');
 let last;try{last=localStorage.sv_last}catch{}
