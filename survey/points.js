@@ -35,7 +35,7 @@ let saving=false;
 function persist(){if(saving||!cur||S.readonly)return;saving=true;const c=cur;queueMicrotask(()=>{saving=false;if(c!==cur)return;c.points=[...pins.values()].sort((a,b)=>a.n-b.n).map(plain);S.put('marks',c).then(()=>{$('sync').textContent=''},bad)})}
 const unpersist=persist;
 function bareUi(){const n=[...pins.values()].filter(noPic).length,b=$('bBlank');b.textContent='Missing photos: '+n;b.style.borderColor=n?'#e07b00':''}
-function countMsg(){say(pins.size?pins.size+' point'+(pins.size>1?'s':''):'Tap the plan to add a point.')}
+function countMsg(){say(pins.size?pins.size+' point'+(pins.size>1?'s':''):'Press and hold the plan to add a point.')}
 function compact(){const a=[...pins.values()].sort((x,y)=>x.n-y.n);a.forEach((p,i)=>{p.n=i+1});persist();countMsg();draw()}
 
 // ---------- links to the shell ----------
@@ -81,6 +81,7 @@ export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S
    const a=p.ang,hl=R*.75;cx.beginPath();cx.moveTo(ex+Math.cos(a)*R*.3,ey+Math.sin(a)*R*.3);
    cx.lineTo(ex-Math.cos(a-.5)*hl,ey-Math.sin(a-.5)*hl);cx.lineTo(ex-Math.cos(a+.5)*hl,ey-Math.sin(a+.5)*hl);cx.closePath();cx.fill();
   }
+  if(drag&&drag.armed&&drag.p===p){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(12,R*.7),0,7);cx.lineWidth=4;cx.strokeStyle='#0066ff';cx.stroke()}   // held: ready to move
   if(showBlank&&noPic(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
   if(sel.has(p.id)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(5,R*.45),0,7);cx.lineWidth=3;cx.strokeStyle='#0066ff';cx.stroke()}
   const col2=col(p);
@@ -88,6 +89,7 @@ export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S
   cx.lineWidth=Math.max(R*.15,1);cx.strokeStyle=p.pending?'#f0a000':'#fff';cx.stroke();
   if(R>=7){cx.fillStyle='#fff';cx.font='bold '+Math.round(R*(p.n>99?.8:1.05))+'px Arial';cx.textAlign='center';cx.textBaseline='middle';cx.fillText(p.n,s.x,s.y+R*.07)}
  });
+if(drag&&drag.armed&&drag.kind==='bg'){cx.beginPath();cx.arc(drag.sx,drag.sy,34,0,7);cx.lineWidth=4;cx.strokeStyle='#0066ff';cx.stroke()}   // held on empty plan: a point will be added here
 if(band){cx.setLineDash([6,4]);cx.lineWidth=2;cx.strokeStyle='#0066ff';cx.fillStyle='rgba(0,102,255,.12)';const bx=Math.min(band.x0,band.x1),by=Math.min(band.y0,band.y1),bw=Math.abs(band.x1-band.x0),bh=Math.abs(band.y1-band.y0);cx.fillRect(bx,by,bw,bh);cx.strokeRect(bx,by,bw,bh);cx.setLineDash([])}
  cx.globalAlpha=1;cx.textAlign='left';if(locked||!cur.scale)return;
  const m=[10,5,2,1,.5].find(q=>q*PXM*scale<innerWidth*.6)||.5,L=m*PXM*scale,y=r.bottom-$('sab').offsetHeight,x=r.left;cx.fillStyle='rgba(255,255,255,.9)';cx.fillRect(x+8,y-34,L+20,26);
@@ -115,7 +117,7 @@ function hitSelectMode(sx,sy){
  [true,false].forEach(wantSel=>{if(best)return;pins.forEach(p=>{if(sel.has(p.id)!==wantSel)return;const s=toScr(p),R=Math.max(rOf(p)*scale,5),d=Math.hypot(sx-s.x,sy-s.y);if(d<=Math.max(R+6,18)&&d<bd){best={p,part:'dot'};bd=d}})});
  return best||hit(sx,sy);
 }
-let gMove=false;
+let gMove=false;const HOLD=400;cv.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- pointer ----------
 cv.addEventListener('pointerdown',e=>{
  cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -131,7 +133,10 @@ if(mode==='select'&&gMove&&sel.size){drag={kind:'gdrag',p:null,sx:e.clientX,sy:e
   else drag={kind:'band',sx:e.clientX,sy:e.clientY,moved:0};
   return}
  if(S.readonly){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}
- drag=h?{kind:h.part,p:h.p,near:h.near,x0:h.p.x,y0:h.p.y,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
+ if(mode==='pan'){drag={kind:'bg',p:h&&h.p,sx:e.clientX,sy:e.clientY,moved:0};return}   // Pan never moves a point
+ // Add/Edit: adding a point, moving one or turning its arrow needs a press and hold; a quick drag just pans, a quick tap opens a point
+ const d=drag=h?{kind:h.part,p:h.p,near:h.near,x0:h.p.x,y0:h.p.y,sx:e.clientX,sy:e.clientY,moved:0}:{kind:'bg',sx:e.clientX,sy:e.clientY,moved:0};
+ setTimeout(()=>{if(drag===d&&d.moved<=10){d.armed=true;say(d.kind==='bg'?'Let go to add a point here.':'Point '+d.p.n+(d.kind==='tip'?': drag to turn the arrow.':': drag to move it.'));draw()}},HOLD);
 });
 cv.addEventListener('pointermove',e=>{
  if(!P.has(e.pointerId)||!drag)return;
@@ -147,6 +152,8 @@ if(drag.kind==='band'){if(drag.moved>10){band={x0:drag.sx,y0:drag.sy,x1:nx,y1:ny
  if(drag.kind==='gdrag'){if(drag.moved>10){const dx=(nx-o.x)/scale,dy=(ny-o.y)/scale;sel.forEach(id=>{const q=pins.get(id);if(q){q.x+=dx;q.y+=dy}});drag.dragged=true;draw()}return}
  if(drag.kind==='gtip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;const off=Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2;const a=off?null:Math.atan2(dy,dx);sel.forEach(id=>{const q=pins.get(id);if(q)q.ang=a});drag.changed=true;draw();return}
  if(drag.kind==='seltap')return;
+ if((drag.kind==='dot'||drag.kind==='tip')&&!drag.armed){if(drag.moved<=10)return;drag.kind='bg'}
+ if(drag.kind==='bg'&&drag.armed&&drag.moved>10){drag.armed=false;countMsg()}
  if(drag.kind==='bg'){if(mode==='pan'||drag.moved>10){ox+=nx-o.x;oy+=ny-o.y;draw()}}
  else if(drag.kind==='dot'){if(drag.moved>10){const q=toImg(nx,ny);drag.p.x=q.x;drag.p.y=q.y;drag.dragged=true;draw()}}
  else if(drag.kind==='tip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;
@@ -166,8 +173,10 @@ if(d.kind==='band'){
  if(d.kind==='gdrag'){if(d.dragged){sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)})}else if(e.type==='pointerup'&&d.p){sel.delete(d.p.id)}selUi();return}
  if(d.kind==='gtip'){if(d.changed)sel.forEach(id=>{const q=pins.get(id);if(q)persist(q)});selUi();return}
  if(S.readonly){if(d.p&&d.moved<=10&&e.type==='pointerup')openSheet(d.p.id);return}
- if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup')addPin(e.clientX,e.clientY);
- else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup'){if(d.near&&mode==='add')addPin(e.clientX,e.clientY);else openSheet(d.p.id)}}
+ if(d.armed){countMsg();draw()}
+ if(d.kind==='bg'&&d.moved<=10&&mode==='pan'&&d.p&&e.type==='pointerup')openSheet(d.p.id);
+ else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else say('Press and hold to add a point.')}
+ else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup'){if(d.near&&d.armed&&mode==='add')addPin(e.clientX,e.clientY);else openSheet(d.p.id)}}
  else if(d.kind==='tip'&&d.changed){persist(d.p)}
 }
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
