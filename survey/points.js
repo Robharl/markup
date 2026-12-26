@@ -7,6 +7,7 @@ export function setScale(){PXM=K/(cur?.scale?.m||.0254/72*100);DEF_R=.15*PXM}
 const rOf=p=>p.r||DEF_R;
 const hasVid=p=>p.vlocal||p.still||p.clip;   // a clip kept here, or its still with the time to find the full clip
 const isBlank=p=>!(p.local||hasVid(p)||(p.text&&p.text.trim()));
+const noPic=p=>!(p.local||hasVid(p));   // no photo and no video, with or without a note
 let showBlank=false,blankIdx=-1;let ed=null;const sel=new Set();let band=null;
 const LADDER=[100,150,200,300,450,600,900,1200];   // dot diameter, mm real
 const mm=p=>Math.round(2*rOf(p)/PXM*1000);
@@ -33,6 +34,7 @@ function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');dropQueued(p.id+'|s
 let saving=false;
 function persist(){if(saving||!cur||S.readonly)return;saving=true;const c=cur;queueMicrotask(()=>{saving=false;if(c!==cur)return;c.points=[...pins.values()].sort((a,b)=>a.n-b.n).map(plain);S.put('marks',c).then(()=>{$('sync').textContent=''},bad)})}
 const unpersist=persist;
+function bareUi(){const n=[...pins.values()].filter(noPic).length,b=$('bBlank');b.textContent='Missing photos: '+n;b.style.borderColor=n?'#e07b00':''}
 function countMsg(){say(pins.size?pins.size+' point'+(pins.size>1?'s':''):'Tap the plan to add a point.')}
 function compact(){const a=[...pins.values()].sort((x,y)=>x.n-y.n);a.forEach((p,i)=>{p.n=i+1});persist();countMsg();draw()}
 
@@ -47,7 +49,7 @@ export async function open(c,w,h){
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export const openPoint=id=>{const p=pins.get(id);if(!p)return;if(ed)peClose();if(C)cClose();const r=S.rect();scale=Math.max(scale,.35);ox=r.left+r.width*.35-p.x*scale;oy=r.top+r.height/2-p.y*scale;draw();openSheet(id)};
 export function start(){setMode('add');countMsg()}
-export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>hasVid(p)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':'#1aa34a';
+export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>hasVid(p)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':noPic(p)?'#e07b00':'#1aa34a';
 export {hasVid,clipText,plain,original,working,rOf,exifLine};
 /* points made in Survey 1 and 2: first photo becomes the point's photo, the others its detail photos */
 async function upgrade(c){if(!c.pins?.length)return;say('Converting points from the previous version...');
@@ -67,7 +69,7 @@ export function markedCopy(p,im,kids){const L=700/Math.max(im.width,im.height),w
 // ---------- drawing ----------
 const toImg=(sx,sy)=>({x:(sx-ox)/scale,y:(sy-oy)/scale});
 const toScr=p=>({x:p.x*scale+ox,y:p.y*scale+oy});
-function draw(){if(!cur)return;const r=S.rect();S.view(scale*K,ox-r.left,oy-r.top)}   // the shell draws the plan, then calls paint()
+function draw(){if(!cur)return;bareUi();const r=S.rect();S.view(scale*K,ox-r.left,oy-r.top)}   // the shell draws the plan, then calls paint()
 export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S.v.x+r.left;oy=S.v.y+r.top;
  cx.setTransform(S.dpr,0,0,S.dpr,-S.dpr*r.left,-S.dpr*r.top);cx.globalAlpha=locked?.45:1;
  pins.forEach(p=>{
@@ -79,7 +81,7 @@ export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S
    const a=p.ang,hl=R*.75;cx.beginPath();cx.moveTo(ex+Math.cos(a)*R*.3,ey+Math.sin(a)*R*.3);
    cx.lineTo(ex-Math.cos(a-.5)*hl,ey-Math.sin(a-.5)*hl);cx.lineTo(ex-Math.cos(a+.5)*hl,ey-Math.sin(a+.5)*hl);cx.closePath();cx.fill();
   }
-  if(showBlank&&isBlank(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
+  if(showBlank&&noPic(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
   if(sel.has(p.id)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(5,R*.45),0,7);cx.lineWidth=3;cx.strokeStyle='#0066ff';cx.stroke()}
   const col2=col(p);
   cx.beginPath();cx.arc(s.x,s.y,R,0,7);cx.fillStyle=col2;cx.fill();
@@ -643,16 +645,16 @@ $('bMark').onclick=()=>setMode('add');$('bPan').onclick=()=>setMode('pan');
 const listOff=()=>{$('cpy').style.display='none';$('bList').textContent='List';$('bList').classList.remove('on')};
 $('bList').onclick=()=>{const c=$('cpy');if(c.style.display==='block'){listOff();return}
  $('bList').textContent='Close list';$('bList').classList.add('on');
- const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+(hasVid(p)?' [video]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
+ const a=[...pins.values()].sort((x,y)=>x.n-y.n);c.value=a.length?a.map(p=>p.n+(p.local?' [photo]':'')+(hasVid(p)?' [video]':'')+(noPic(p)?' [NO PHOTO]':'')+': '+(p.text||'')+((p.dims&&p.dims.length)?'\n   Dimensions: '+p.dims.map((d,i)=>(i+1)+' = '+(d.t||'?')).join('; '):'')+((p.notes&&p.notes.length)?'\n   Notes: '+p.notes.map((n,i)=>'N'+(i+1)+' = '+(n.t||'?')).join('; '):'')).join('\n'):'No points yet.';c.style.display='block';c.select()};
 function blankOff(){showBlank=false;blankIdx=-1;$('bBlank').classList.remove('on');$('bBlankX').style.display='none'}
 $('bBlankX').onclick=()=>{blankOff();countMsg();draw()};
 $('bBlank').onclick=()=>{listOff();
- const a=[...pins.values()].filter(isBlank).sort((x,y)=>x.n-y.n);
- if(!a.length){blankOff();say('No blank points.');draw();return}
- blankIdx++;
- if(blankIdx>=a.length){blankOff();say(a.length+' blank point'+(a.length>1?'s':'')+' hidden again.');draw();return}
+ const a=[...pins.values()].filter(noPic).sort((x,y)=>x.n-y.n);
+ if(!a.length){blankOff();say(pins.size?'Every point has a photo or video.':'No points yet.');draw();return}
+ const i=a.findIndex(p=>p.n>blankIdx);   // the next one after the last shown, also when that one now has its photo
+ if(i<0){blankOff();countMsg();draw();return}
  showBlank=true;$('bBlank').classList.add('on');$('bBlankX').style.display='';
- const p=a[blankIdx];scale=Math.max(scale,1.2);ox=innerWidth/2-p.x*scale;oy=innerHeight/2-p.y*scale;
- say('Blank point '+p.n+' ('+(blankIdx+1)+' of '+a.length+'). Tap again for the next.');draw()};
+ const p=a[i];blankIdx=p.n;scale=Math.max(scale,1.2);ox=innerWidth/2-p.x*scale;oy=innerHeight/2-p.y*scale;
+ say('Point '+p.n+' has no photo'+(isBlank(p)?' or note':'')+' ('+(i+1)+' of '+a.length+'). Tap the dot to add one, or tap Missing photos for the next.');draw()};
 let rsArm=0;$('bReset').onclick=()=>{if(!rsArm){$('bReset').textContent='Sure? 300 mm';rsArm=setTimeout(()=>{rsArm=0;$('bReset').textContent='Reset sizes'},3000);return}
  clearTimeout(rsArm);rsArm=0;$('bReset').textContent='Reset sizes';pins.forEach(p=>{p.r=DEF_R;persist(p)});draw();say('All dots set to 300 mm.')};
