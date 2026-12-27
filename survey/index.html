@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 26', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 27', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -181,6 +181,7 @@ function draw(){
       g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
   Pts.paint(planMode());
   g.setTransform(dpr,0,0,dpr,0,0);   // the photo points draw with their own offset
+  if(comp&&planMode())drawCompass();
   if(tip&&tool!=='note')cross(tip);else if(drag?.cross)cross(toScreen(drag.cross));
   if(tip)loupe();
 }
@@ -302,6 +303,7 @@ $('scale').onclick=()=>{if(!page)return;const s=cur.scale,i=num('Other, e.g. 75'
     row(...[20,50,100,200,500].map(n=>el('button',{textContent:'1:'+n,onclick:()=>setScale(PT*n,'1:'+n)}))),
     row(i,el('button',{textContent:'Set 1:',onclick:()=>{const n=val(i);if(n)setScale(PT*n,'1:'+n)}})),
     row(el('button',{textContent:'Calibrate from a known length',onclick:()=>{closeDlg();endRoute();setTool('cal');hint()}})),
+    row(el('button',{textContent:'Compass directions',onclick:()=>askCompass()})),
     row(el('button',{textContent:'Cancel',onclick:closeDlg})))};
 function askLength(d){const i=num('Metres, e.g. 6.5');
   dialog(el('p',{textContent:'Real length of that line, in metres?'}),row(i,el('button',{textContent:'Set',onclick:()=>{const n=val(i);if(n){const m=n/d;setScale(m,'\u22481:'+Math.round(m/PT))}}})),
@@ -481,8 +483,32 @@ const unlock=()=>{free=true;clearTimeout(freeT);freeT=setTimeout(()=>{free=false
 c.addEventListener('contextmenu',e=>e.preventDefault());
 /* double tap a line or a route leg: type its length. The nearer end moves, and on a route everything beyond it moves along */
 let tap1=null;
-function twice(p){const m=!start&&!openRoute()&&pickAt(p),ok=m&&(m.type==='line'||m.type==='route'),t=Date.now(),a=tap1;tap1=ok?{t,p,id:m.id}:null;
-  if(!ok||!a||a.id!==m.id||t-a.t>450||gap(a.p,p)>30)return false;tap1=null;typeLength(m,p);return true}
+function twice(p){const t=Date.now(),a=tap1,on=comp&&gap(comp,p)<CR,m=on?null:pickAt(p),id=on?'compass':m?m.id:'blank';tap1={t,p,id};
+  if(!a||a.id!==id||t-a.t>450||gap(a.p,p)>30)return false;
+  if(id==='compass'){tap1=comp=null;msg('Compass closed.');return true}
+  if(id==='blank'){tap1=null;showCompass(p);return true}
+  if(start||openRoute()||(m.type!=='line'&&m.type!=='route'))return false;tap1=null;typeLength(m,p);return true}
+/* see-through compass over the plan. Directions come from the plan's text, such as "NW (Ailsa Craig)" beside a side and "North is 53.5\u00b0 clockwise from top of sheet", or are typed in by the user */
+const CR=84,EIGHT=['N','NE','E','SE','S','SW','W','NW'];let comp=null;
+const short=t=>{const w=t.trim().split(/\s+/)[0]||'';return w.length>5?w.slice(0,4).replace(/[aeiou]+$/i,''):w};
+const wide8=b=>EIGHT[Math.round((((b%360)+360)%360)/45)%8];
+async function readNorth(){try{const T=(await page.getTextContent()).items.filter(i=>i.str?.trim()),sides=['','','',''],seen=[];
+  for(const i of T){const g=i.str.trim().match(/^(N|NE|E|SE|S|SW|W|NW)\s*\(([^)]+)\)$/);if(!g)continue;const x=i.transform[4]/W*2-1,y=1-i.transform[5]/H*2,s=Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0);sides[s]=short(g[2]);seen.push([s,EIGHT.indexOf(g[1])*45])}
+  const n=T.map(i=>i.str).join(' ').match(/north\s+is\s+([\d.]+)\s*\u00b0\s*clockwise\s+from\s+(?:the\s+)?top/i);
+  if(n)return{n:+n[1]%360,sides};if(seen.length>1&&new Set(seen.map(([s,b])=>(b-s*90+720)%360)).size===1)return{n:(360-(seen[0][1]-seen[0][0]*90+720)%360)%360,sides,rough:true}}catch{}return null}
+async function showCompass(p){const id=cur.id,k=cur.compass||await readNorth();if(cur?.id!==id||!planMode())return;if(!k){askCompass(p);return}
+  const w=c.width/dpr,q=c.height/dpr,fit=(z,m)=>Math.max(CR+4,Math.min(m-CR-4,z));comp={...k,x:fit(p.x,w),y:fit(p.y,q)};msg('Double tap the compass to close it.'+(k.rough?' North is only to the nearest 45\u00b0: set it exactly under the scale button.':''));draw()}
+async function askCompass(p){const k=cur.compass||await readNorth()||{n:0,sides:['','','','']},a=num('Degrees, e.g. 53.5'),f=['Top','Right','Bottom','Left'].map((t,i)=>el('input',{placeholder:t+' side',value:k.sides[i]}));a.value=k.n;
+  dialog(el('p',{textContent:'Compass. North, in degrees clockwise from the top of the sheet:'}),row(a),el('p',{textContent:'Short names for the four sides (can be left blank):'}),row(f[0],f[1]),row(f[2],f[3]),
+    row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=parseFloat(a.value.replace(',','.'));if(!isFinite(n)){a.style.outline='3px solid #e0322b';return}cur.compass={n:((n%360)+360)%360,sides:f.map(i=>i.value.trim().slice(0,8))};save();closeDlg();const w=c.width/dpr,q=c.height/dpr;showCompass(p||comp||{x:w/2,y:q/2})}}),
+      ...(cur.compass?[el('button',{textContent:'Read from plan',onclick:()=>{delete cur.compass;save();closeDlg();showCompass(p||comp||{x:c.width/dpr/2,y:c.height/dpr/2})}})]:[]),el('button',{textContent:'Cancel',onclick:closeDlg})))}
+function drawCompass(){const{x,y,n,sides}=comp,rad=d=>(d-90)*Math.PI/180,at=(d,r)=>[x+Math.cos(rad(d))*r,y+Math.sin(rad(d))*r],F=s=>g.font=s+'px -apple-system,system-ui,sans-serif';g.save();g.textAlign='center';g.textBaseline='middle';g.lineCap='round';
+  g.beginPath();g.arc(x,y,CR,0,7);g.fillStyle='rgba(255,255,255,.5)';g.fill();g.strokeStyle='rgba(28,36,48,.75)';g.lineWidth=2;g.stroke();
+  for(let d=0;d<360;d+=15){const big=d%90===0;g.lineWidth=big?2:1;g.beginPath();g.moveTo(...at(n+d,CR-1));g.lineTo(...at(n+d,CR-(big?9:5)));g.stroke()}
+  g.globalAlpha=.85;const[tx,ty]=at(n,42),[bx,by]=at(n+180,20),[lx,ly]=at(n+90,6),[rx,ry]=at(n-90,6);g.fillStyle='#d0021b';g.beginPath();g.moveTo(tx,ty);g.lineTo(lx,ly);g.lineTo(rx,ry);g.fill();g.fillStyle='#1c2430';g.beginPath();g.moveTo(bx,by);g.lineTo(lx,ly);g.lineTo(rx,ry);g.fill();
+  const say=(t,a,b,col,f)=>{F(f);g.lineWidth=3;g.strokeStyle='rgba(255,255,255,.85)';g.strokeText(t,a,b);g.fillStyle=col;g.fillText(t,a,b)};g.globalAlpha=1;
+  EIGHT.forEach((t,i)=>{if(i%2)return;const near=[0,90,180,270].some(d=>sides[d/90]&&Math.abs(((n+i*45-d+540)%360)-180)<22);const[a,b]=at(n+i*45,t==='N'?(near?52:66):66);if(t==='N'||!near)say(t,a,b,t==='N'?'#d0021b':'#444',t==='N'?'bold 17':'12')});
+  sides.forEach((t,i)=>{if(!t)return;const[a,b]=at(i*90,i%2?53:58);say(wide8(i*90-n),a,b-7,'#0b3a8f','bold 13');say(t,a,b+7,'#0b3a8f','12')});g.restore()}
 /* a drag that leaves a bend on a straight run takes that bend out, so the run is one leg again; bends that were already there are left alone */
 function straighten(m,i){if(m?.type!=='route')return 0;const was=JSON.parse(cur.undo.at(-1)||'[]').find(k=>k.id===m.id)?.pts,same=was?.length===m.pts.length;let n=0;
   for(const j of[i+1,i,i-1])if(m.pts.length>2&&inLine(m.pts,j)&&!(same&&inLine(was,j))){m.pts.splice(j,1);n++}return n}
@@ -619,7 +645,7 @@ async function saveProject(small){
   catch(e){dialog(el('p',{textContent:'Could not pack the project: '+e.message}),row(el('button',{textContent:'Close',onclick:closeDlg})))}
 }
 /* ===== modes ===== */
-function setMode(plan){if(!page)return;endRoute();$('sty').classList.remove('show');if(plan)Pts.shut();document.body.classList.toggle('plan',plan);setTool('pan');msg(plan?'Edit plan: photo points are locked.':'');if(!plan)Pts.start()}
+function setMode(plan){if(!page)return;comp=null;endRoute();$('sty').classList.remove('show');if(plan)Pts.shut();document.body.classList.toggle('plan',plan);setTool('pan');msg(plan?'Edit plan: photo points are locked.':'');if(!plan)Pts.start()}
 $('editplan').onclick=()=>setMode(true);$('doneplan').onclick=()=>setMode(false);$('psave').onclick=()=>{if(page){Pts.shut();Pts.start();chooseSave()}};
 
 if('serviceWorker' in navigator)(navigator.serviceWorker.controller&&navigator.serviceWorker.addEventListener('controllerchange',()=>msg('Update downloaded. Close and reopen the app to use it.'))),navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('off').textContent='Offline ready';$('off').className='ok'}).catch(e=>$('off').textContent='Offline failed');
