@@ -73,7 +73,7 @@ function draw(){if(!cur)return;bareUi();const r=S.rect();S.view(scale*K,ox-r.lef
 export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S.v.x+r.left;oy=S.v.y+r.top;
  cx.setTransform(S.dpr,0,0,S.dpr,-S.dpr*r.left,-S.dpr*r.top);cx.globalAlpha=locked?.45:1;
  pins.forEach(p=>{
-  const s=toScr(p),R=Math.max(rOf(p)*scale,5),AL=R*.6;
+  const s=toScr(p),R=Math.max(rOf(p)*scale,S.minR||5),AL=R*.6;
   if(p.ang!==null&&p.ang!==undefined){
    const ex=s.x+Math.cos(p.ang)*(R+AL),ey=s.y+Math.sin(p.ang)*(R+AL);
    const tint=col(p);cx.strokeStyle=tint;cx.fillStyle=tint;cx.lineWidth=Math.max(R*.25,1.5);cx.lineCap='round';
@@ -85,6 +85,7 @@ export function paint(locked){if(!cur)return;const r=S.rect();scale=S.v.s/K;ox=S
    cx.beginPath();cx.arc(s.x,s.y,R+Math.max(12,R*.7),0,7);cx.lineWidth=4;cx.strokeStyle='#0066ff';cx.stroke()}   // held: ready to move
   if(showBlank&&noPic(p)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(7,R*.6),0,7);cx.lineWidth=3;cx.strokeStyle='#e000e0';cx.stroke()}
   if(sel.has(p.id)){cx.beginPath();cx.arc(s.x,s.y,R+Math.max(5,R*.45),0,7);cx.lineWidth=3;cx.strokeStyle='#0066ff';cx.stroke()}
+  if(S.mark===p.id){cx.beginPath();cx.arc(s.x,s.y,R+5,0,7);cx.lineWidth=5;cx.strokeStyle='#e00000';cx.stroke()}   // laptop viewer: the point whose photo is open
   const col2=col(p);
   cx.beginPath();cx.arc(s.x,s.y,R,0,7);cx.fillStyle=col2;cx.fill();
   cx.lineWidth=Math.max(R*.15,1);cx.strokeStyle=p.pending?'#f0a000':'#fff';cx.stroke();
@@ -101,7 +102,7 @@ if(band){cx.setLineDash([6,4]);cx.lineWidth=2;cx.strokeStyle='#0066ff';cx.fillSt
 // ---------- hit testing ----------
 function hit(sx,sy){
  let best=null,bd=1e9;
- pins.forEach(p=>{const s=toScr(p),R=Math.max(rOf(p)*scale,5),AL=R*.6;
+ pins.forEach(p=>{const s=toScr(p),R=Math.max(rOf(p)*scale,S.minR||5),AL=R*.6;
   const dd=Math.hypot(sx-s.x,sy-s.y);
   if(p.ang!==null&&p.ang!==undefined){const ex=s.x+Math.cos(p.ang)*(R+AL+R*.15),ey=s.y+Math.sin(p.ang)*(R+AL+R*.15);
    const dt=Math.hypot(sx-ex,sy-ey);
@@ -115,7 +116,7 @@ function hit(sx,sy){
 // in Select mode a touch on a dot always beats a neighbour's arrow tip; selected dots win over others
 function hitSelectMode(sx,sy){
  let best=null,bd=1e9;
- [true,false].forEach(wantSel=>{if(best)return;pins.forEach(p=>{if(sel.has(p.id)!==wantSel)return;const s=toScr(p),R=Math.max(rOf(p)*scale,5),d=Math.hypot(sx-s.x,sy-s.y);if(d<=Math.max(R+6,18)&&d<bd){best={p,part:'dot'};bd=d}})});
+ [true,false].forEach(wantSel=>{if(best)return;pins.forEach(p=>{if(sel.has(p.id)!==wantSel)return;const s=toScr(p),R=Math.max(rOf(p)*scale,S.minR||5),d=Math.hypot(sx-s.x,sy-s.y);if(d<=Math.max(R+6,18)&&d<bd){best={p,part:'dot'};bd=d}})});
  return best||hit(sx,sy);
 }
 let gMove=false;const HOLD=400,STAY=2000,HANDLE=64;
@@ -123,7 +124,7 @@ let gMove=false;const HOLD=400,STAY=2000,HANDLE=64;
 let held=null,heldT=0;
 function drop(){clearTimeout(heldT);if(held){held=null;countMsg();draw()}}
 function keep(p){held=p.id;clearTimeout(heldT);heldT=setTimeout(drop,STAY);say(p.ang==null?'Drag the dot.':'Drag dot or handle.');draw()}
-function handleAt(p){if(p.ang==null)return null;const s=toScr(p),l=Math.max(rOf(p)*scale,5)+HANDLE;return{x:s.x+Math.cos(p.ang)*l,y:s.y+Math.sin(p.ang)*l}}
+function handleAt(p){if(p.ang==null)return null;const s=toScr(p),l=Math.max(rOf(p)*scale,S.minR||5)+HANDLE;return{x:s.x+Math.cos(p.ang)*l,y:s.y+Math.sin(p.ang)*l}}
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- pointer ----------
 cv.addEventListener('pointerdown',e=>{
@@ -162,14 +163,14 @@ cv.addEventListener('pointermove',e=>{
  drag.moved=Math.hypot(nx-drag.sx,ny-drag.sy);
 if(drag.kind==='band'){if(drag.moved>10){band={x0:drag.sx,y0:drag.sy,x1:nx,y1:ny};draw()}return}
  if(drag.kind==='gdrag'){if(drag.moved>10){const dx=(nx-o.x)/scale,dy=(ny-o.y)/scale;sel.forEach(id=>{const q=pins.get(id);if(q){q.x+=dx;q.y+=dy}});drag.dragged=true;draw()}return}
- if(drag.kind==='gtip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;const off=Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2;const a=off?null:Math.atan2(dy,dx);sel.forEach(id=>{const q=pins.get(id);if(q)q.ang=a});drag.changed=true;draw();return}
+ if(drag.kind==='gtip'){const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;const off=Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,S.minR||5)*1.2;const a=off?null:Math.atan2(dy,dx);sel.forEach(id=>{const q=pins.get(id);if(q)q.ang=a});drag.changed=true;draw();return}
  if(drag.kind==='seltap')return;
  if((drag.kind==='dot'||drag.kind==='tip')&&!drag.armed){if(drag.moved<=10)return;drag.kind='bg'}
  if(drag.kind==='bg'&&drag.armed&&drag.moved>10){drag.armed=false;countMsg()}
  if(drag.kind==='bg'){if(mode==='pan'||drag.moved>10){ox+=nx-o.x;oy+=ny-o.y;draw()}}
  else if(drag.kind==='dot'){if(drag.moved>10||drag.dragged){drag.p.x=drag.x0+(nx-drag.sx)/scale;drag.p.y=drag.y0+(ny-drag.sy)/scale;drag.dragged=true;draw()}}
  else if(drag.kind==='tip'){if(drag.moved<=6&&!drag.changed)return;const s=toScr(drag.p),dx=nx-s.x,dy=ny-s.y;
-  if(Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,5)*1.2){drag.p.ang=null}else{drag.p.ang=Math.atan2(dy,dx)}drag.changed=true;draw()}
+  if(Math.hypot(dx,dy)<Math.max(rOf(drag.p)*scale,S.minR||5)*1.2){drag.p.ang=null}else{drag.p.ang=Math.atan2(dy,dx)}drag.changed=true;draw()}
 });
 function up(e){
  if(!P.has(e.pointerId))return;P.delete(e.pointerId);
