@@ -87,9 +87,11 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 #sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
 #cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
 body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
-#list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
+#list{z-index:6}#title{cursor:pointer}#pln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+#list .prj{margin:0 0 10px;border-radius:10px;background:#262f3e;overflow:hidden}#list .tr{display:flex;gap:6px;align-items:stretch}#list .tr button{margin:0}#list .tr .go1{flex:1;width:auto;min-width:0;background:none}#list .tr .ed{flex:0 0 64px;width:64px;padding:0;text-align:center;background:none;color:#9fc0ff;font-size:15px}
+#list .kids{border-left:2px solid #4a566b;margin:0 6px 8px 22px}#list .kids .go1{font-size:16px}#list .kids .now{background:#2f5fa8;border-radius:8px}#list small{display:block;color:#aeb8c6;font-size:13px}#list .kids .add{width:auto;background:none;color:#9fc0ff;margin:0}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 </style></head><body>
-<header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="off">Not saved offline yet</div><div id="cp"></div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
+<header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="pln"></div><div id="off">Not saved offline yet</div><div id="cp"></div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
  <button id="bMark" class="on">Add/Edit</button>
  <button id="bPan" style="display:none">Pan</button>
@@ -135,7 +137,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 31', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 32', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -353,21 +355,50 @@ async function openDoc(id){
     cur=await get('marks',id)||{id,marks:[]};if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=null;vi=-1;W=vp.width;H=vp.height;
     const k=2600/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);
     await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
-    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');$('name').textContent=rec.name;copyState();try{localStorage.sv_last=id}catch{}
+    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');if(!place2(id))await loadTree();showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
     setTool('pan');msg(doc.numPages>1?'This PDF has '+doc.numPages+' pages; showing page 1 only.':'');ui();size();fit();
   }catch(e){msg('Could not open: '+e.message);draw()}
 }
-async function showList(){
-  if(page&&!planMode())Pts.shut();const L=$('list');L.textContent='';msg('');
-  const add=document.createElement('button');add.textContent='+ New project';add.style.background='#e0322b';add.onclick=newProject;L.append(add);
-  for(const r of await get('pdf')){const b=document.createElement('button');b.textContent=r.name;b.onclick=()=>openDoc(r.id);L.append(b)}
-  L.append(el('div',{id:'ver',textContent:'Version '+VERSION}));L.classList.add('show');
+/* the tree: projects hold plans. One record in 'marks' keeps names and order; each plan keeps its PDF, markup and points under the plan's id, as before.
+   A plan that is not in the tree yet (made before Survey 32) is shown as a project of its own, so nothing can go missing */
+const TREE='~tree';let tree=null,openPrj=null;
+const saveTree=()=>change('marks',t=>t.put(tree));
+async function loadTree(){const t=await get('marks',TREE)||{id:TREE,projects:[]},ids=await fetchDb(d=>d.transaction('pdf').objectStore('pdf').getAllKeys()),have=new Set(t.projects.flatMap(p=>p.plans.map(k=>k.id)));let n=0;
+  for(const id of ids)if(!have.has(id)){const rec=await get('pdf',id);t.projects.push({id:'p'+id,name:rec.name||'Project',plans:[{id,name:'Main plan',main:true}]});n++}
+  tree=t;if(n)await saveTree();return t}
+const place2=id=>{for(const p of tree?.projects||[]){const k=p.plans.find(k=>k.id===id);if(k)return{p,k}}return null};
+const saveName=()=>{const a=place2(cur.id);return!a?$('name').textContent:a.k.main?a.p.name:a.p.name+' - '+a.k.name};   // the first plan saves under the project's name alone, as before
+function showWhere(){const a=cur&&place2(cur.id);if(a){$('name').textContent=a.p.name;$('pln').textContent=a.k.name}}
+const taken=(list,name,me)=>list.some(z=>z!==me&&z.name.toLowerCase()===name.toLowerCase());
+const wrong=(t,say)=>{t.style.outline='3px solid #e0322b';t.focus();if(say)$('box').querySelector('p').textContent=say};
+async function treeDo(f){try{await f();await saveTree();closeDlg();showWhere();await showList()}catch(e){closeDlg();await loadTree().catch(()=>{});msg('NOT SAVED: '+(e?.message||e))}}
+function editProject(p){const t=el('input',{value:p.name});
+  dialog(el('p',{textContent:'Project name:'}),row(t),row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(tree.projects,n,p))return wrong(t,'Another project already has that name.');treeDo(()=>{p.name=n})}}),el('button',{textContent:'Cancel',onclick:closeDlg})))}
+function editPlan(p,k){const t=el('input',{value:k.name}),rest=tree.projects.filter(z=>z!==p),s=el('select');s.style.cssText='flex:1;min-width:0;height:46px;font-size:16px;border-radius:8px';
+  s.append(...rest.map(z=>el('option',{value:z.id,textContent:z.name})));
+  dialog(el('p',{textContent:'Plan name:'}),row(t),row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n,k))return wrong(t,'This project already has a plan with that name.');treeDo(()=>{k.name=n})}}),el('button',{textContent:'Cancel',onclick:closeDlg})),
+    ...(rest.length?[el('p',{textContent:'Or move this plan, with its points and photos, to another project:'}),row(s,el('button',{textContent:'Move',onclick:()=>{const z=tree.projects.find(q=>q.id===s.value);if(taken(z.plans,k.name))return wrong(t,'"'+z.name+'" already has a plan with that name. Rename this one first.');treeDo(()=>{p.plans.splice(p.plans.indexOf(k),1);z.plans.push(k);k.main=z.plans.length===1;openPrj=z.id})}}))]:[]))}
+function addPlan(p){const t=el('input',{placeholder:'e.g. Cottage ground floor'});
+  dialog(el('p',{textContent:'New plan in "'+p.name+'": name the area or level, then choose its PDF.'}),row(t),row(el('button',{textContent:'Choose plan PDF',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n))return wrong(t,'This project already has a plan with that name.');swapping=false;newPlan={p,name:n};$('pick').click()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
+let listN=0;
+async function showList(){const n=++listN;
+  if(page&&!planMode())Pts.shut();const L=$('list');msg('');
+  const btn=(t,c,f)=>el('button',{textContent:t,className:c,onclick:f}),add=btn('+ New project','',newProject),out=[add];add.style.background='#e0322b';
+  await loadTree();const here=cur&&place2(cur.id);if(openPrj===null)openPrj=(here?.p||(tree.projects.length===1?tree.projects[0]:null))?.id??'';
+  for(const p of tree.projects){const open=p.id===openPrj,box=el('div',{className:'prj'}),head=btn((open?'\u25be ':'\u25b8 ')+p.name,'go1',()=>{openPrj=open?'':p.id;showList()});
+    if(!open)head.append(el('small',{textContent:p.plans.length?p.plans.map(k=>k.name).join(', '):'No plans yet'}));box.append(el('div',{className:'tr'}));box.firstChild.append(head,btn('Edit','ed',()=>editProject(p)));
+    if(open){const kids=el('div',{className:'kids'});for(const k of p.plans){const m=await get('marks',k.id),c=(m?.points||m?.pins||[]).length,b=btn(k.name,'go1'+(k===here?.k?' now':''),()=>openDoc(k.id));b.append(el('small',{textContent:c+' point'+(c===1?'':'s')+(k===here?.k?', open now':'')}));
+        const r=el('div',{className:'tr'});r.append(b,btn('Edit','ed',()=>editPlan(p,k)));kids.append(r)}
+      kids.append(btn('+ Add plan','add',()=>addPlan(p)));box.append(kids)}
+    out.push(box)}
+  if(n!==listN)return;out.push(el('div',{id:'ver',textContent:'Version '+VERSION}));L.replaceChildren(...out);L.classList.add('show');
 }
-$('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else showList()};
-let newName='',swapping=false;
+$('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else{openPrj=null;showList()}};
+$('title').onclick=()=>$('files').click();
+let newName='',newPlan=null,swapping=false;
 /* replace plan: a corrected PDF under the same points and markup; the plan it replaces is kept once, so it can be put back */
 $('swap').onclick=()=>{if(!page)return;endRoute();const id=cur.id,more=el('div');
-  dialog(el('p',{textContent:'Choose the corrected plan PDF for "'+$('name').textContent+'". Your points, photos and markup stay where they are on the sheet.'}),
+  dialog(el('p',{textContent:'Choose the corrected plan PDF for "'+$('name').textContent+', '+$('pln').textContent+'". Your points, photos and markup stay where they are on the sheet.'}),
     row(el('button',{textContent:'Choose corrected PDF',className:'go',onclick:()=>{swapping=true;$('pick').click()}})),more,
     row(el('button',{textContent:'Cancel',onclick:closeDlg})));
   get('pdf',id).then(rec=>{if(rec?.prev)more.append(row(el('button',{textContent:'Put previous plan back',onclick:()=>{closeDlg();putPlan(rec.prev)}})))},e=>more.append(el('p',{textContent:'Storage problem: '+(e?.message||e)+'. Close and reopen the app.'})))};
@@ -380,10 +411,11 @@ async function swapPlan(data){msg('Checking the new plan…');let d;
 async function putPlan(data){
   try{const rec=await get('pdf',cur.id);await put('pdf',{...rec,data,prev:rec.data});if(cur.scale?.auto)delete cur.scale;await save();await openDoc(rec.id);if(page)msg('Plan replaced. '+$('msg').textContent)}
   catch(x){msg('Plan not replaced: '+x.message)}}
-function newProject(){const t=el('input',{placeholder:'Project name'});
-  dialog(el('p',{textContent:'New project: name it, then choose the plan PDF.'}),row(t),row(el('button',{textContent:'Choose plan PDF',className:'go',onclick:()=>{swapping=false;newName=t.value.trim();if(!newName){t.style.outline='3px solid #e0322b';t.focus();return}$('pick').click()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
-$('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const nm=newName;closeDlg();if(swapping){swapping=false;return swapPlan(await f.arrayBuffer())}msg('Saving plan to this phone…');
-  try{const id=String(Date.now());await put('pdf',{id,name:nm,data:await f.arrayBuffer()});navigator.storage?.persist?.();await openDoc(id)}
+function newProject(){const t=el('input',{placeholder:'Project name'}),q=el('input',{value:'Site plan'}),ok=()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(tree?.projects||[],n))return wrong(t,'Another project already has that name.');return n};
+  dialog(el('p',{textContent:'New project: name it, name its first plan, then choose the plan PDF.'}),row(t),row(q),row(el('button',{textContent:'Choose plan PDF',className:'go',onclick:()=>{swapping=false;newPlan=null;newName=ok();if(!newName)return;if(!q.value.trim())return wrong(q);newPlan={name:q.value.trim()};$('pick').click()}}),el('button',{textContent:'No plan yet',onclick:()=>{const n=ok();if(n)treeDo(()=>{const id='p'+Date.now();tree.projects.push({id,name:n,plans:[]});openPrj=id})}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
+$('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const nm=newName,np=newPlan;closeDlg();if(swapping){swapping=false;return swapPlan(await f.arrayBuffer())}msg('Saving plan to this phone…');
+  try{const id=String(Date.now());await put('pdf',{id,name:np.p?np.p.name:nm,data:await f.arrayBuffer()});navigator.storage?.persist?.();
+    const k={id,name:np.name};if(np.p){const p=tree.projects.find(z=>z.id===np.p.id);k.main=!p.plans.length;p.plans.push(k)}else{k.main=true;tree.projects.push({id:'p'+id,name:nm,plans:[k]})}await saveTree();await openDoc(id)}
   catch(x){msg('Could not save drawing: '+x)}};
 const EDIT={rect:['Press and hold until white dots show, then let go. Drag the middle to move it, or a corner to resize it. Or double tap to type its size.','Drag the middle to move it, a white corner to resize it, or the yellow dot to turn it.'],
   route:['Press and hold until white dots show, then let go. Drag a dot to change it, or a leg to move it all. Or double tap a leg to type its length.','Drag a white dot to move that bend, a yellow dot to add a bend, or a leg to move it all.'],
@@ -654,7 +686,7 @@ function chooseSave(){dialog(el('p',{textContent:'What do you want to save?'}),
   row(el('button',{textContent:'Small copy for Claude',onclick:()=>saveProject(true)})),el('p',{textContent:'Reduced photos, notes and plan. Much quicker on a poor signal. No videos.'}),
   row(el('button',{textContent:'Cancel',onclick:closeDlg})))}
 async function saveProject(small){
-  const name=$('name').textContent.replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Project',when=new Date(),top=name+' '+when.getFullYear()+'-'+num2(when.getMonth()+1)+'-'+num2(when.getDate())+' '+num2(when.getHours())+num2(when.getMinutes())+(small?' small':'');
+  const name=saveName().replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Project',when=new Date(),top=name+' '+when.getFullYear()+'-'+num2(when.getMonth()+1)+'-'+num2(when.getDate())+' '+num2(when.getHours())+num2(when.getMinutes())+(small?' small':'');
   const list=[],notes=[name,''],prog=el('p',{textContent:'Packing the project…'}),jpg=c=>new Promise(ok=>c.toBlob(b=>{c.width=0;ok(b)},'image/jpeg',.9));
   const add=async(n,b)=>{if(typeof b==='string')b=new Blob([b]);list.push({name:top+'/'+n,data:b,crc:crc32(new Uint8Array(await b.arrayBuffer()))})};
   const info=(q,ind)=>[...q.dims.map((d,i)=>ind+'Dimension '+(i+1)+' = '+(d.t||'?')),...q.notes.map((d,i)=>ind+'Note N'+(i+1)+' = '+(d.t||'?'))];
@@ -673,7 +705,7 @@ async function saveProject(small){
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
     if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
     const note=el('p',{textContent:(small?'SMALL COPY. ':same?'NOTHING HAS CHANGED since the copy saved at '+hhmm(me.copied.t)+'. ':'')+points.length+' point'+(points.length===1?'':'s')+'. '+(bare.length?'No photo on point '+bare.join(', ')+'. ':'')+f.name+', '+(f.size/1048576).toFixed(1)+' MB. Your work is already kept on this phone; this makes a copy. '+(small?'Tap Save, then send it straight to the Claude app if it is listed, or Save to Files and attach it to the chat.':'Tap Save, then Save to Files, and choose the folder.')});
