@@ -36,7 +36,8 @@ function persist(){if(saving||!cur||S.readonly)return;saving=true;const c=cur;qu
 const unpersist=persist;
 function bareUi(){const n=[...pins.values()].filter(noPic).length,b=$('bBlank');b.textContent='Missing photos: '+n;b.style.borderColor=n?'#e07b00':''}
 function countMsg(){say(pins.size?pins.size+' point'+(pins.size>1?'s':''):'Press and hold the plan to add a point.')}
-function compact(){const a=[...pins.values()].sort((x,y)=>x.n-y.n);a.forEach((p,i)=>{p.n=i+1});persist();countMsg();draw()}
+const topN=()=>{cur.nextN=Math.max(cur.nextN||1,...[...pins.values()].map(p=>p.n+1))};   // a deleted point's number is never used again, so notes and drawings that name a point stay right
+function compact(){persist();countMsg();draw()}
 
 // ---------- links to the shell ----------
 export function init(shell){S=shell;cx=S.g}
@@ -45,7 +46,7 @@ export async function open(c,w,h){
  for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,still:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
  for(const r of await S.range('blob',c.id+'/',c.id+'0')){const id=r.id.slice(c.id.length+1),[pid,kid]=id.split('|'),p=pins.get(pid);if(!p)continue;
   if(!kid)p.local=r.url||localUrl(id,r.blob);else if(kid==='v')p.vlocal=r.url||localUrl(id,r.blob);else if(kid==='s')p.still=r.url||localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=r.url||localUrl(id,r.blob)}}
- blankOff();await upgrade(c);setMode(S.readonly?'pan':'add');countMsg()}
+ blankOff();await upgrade(c);topN();setMode(S.readonly?'pan':'add');countMsg()}
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export const openPoint=id=>{const p=pins.get(id);if(!p)return;if(ed)peClose();if(C)cClose();const r=S.rect();scale=Math.max(scale,.35);ox=r.left+r.width*.35-p.x*scale;oy=r.top+r.height/2-p.y*scale;draw();openSheet(id)};
 export function start(){setMode('add');countMsg()}
@@ -190,7 +191,7 @@ if(d.kind==='band'){
   if(d.again&&d.kind==='dot'&&!d.dragged&&e.type==='pointerup'){drop();openSheet(d.p.id)}else keep(d.p);return}
  if(d.armed){countMsg();draw()}
  if(d.kind==='bg'&&d.moved<=10&&mode==='pan'&&d.p&&e.type==='pointerup')say('Pan is on. Tap Add/Edit to open or move points.');
- else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else say('Press and hold to add.')}
+ else if(d.kind==='bg'&&d.moved<=10&&mode==='add'&&e.type==='pointerup'){if(d.armed)addPin(e.clientX,e.clientY);else if(!S.other?.(e.clientX,e.clientY))say('Press and hold to add.')}
  else if(d.kind==='dot'){if(d.dragged)persist(d.p);else if(e.type==='pointerup')openSheet(d.p.id)}
  else if(d.kind==='tip'&&d.changed){persist(d.p)}
 }
@@ -199,11 +200,11 @@ cv.addEventListener('wheel',e=>{e.preventDefault();const ip=toImg(e.clientX,e.cl
 
 // ---------- points ----------
 function addPin(sx,sy){
- const q=toImg(sx,sy);if(q.x<0||q.y<0||q.x>W||q.y>H){say('Tap on the plan to add a point.');return}let n=0;pins.forEach(p=>{if(p.n>n)n=p.n});
+ const q=toImg(sx,sy);if(q.x<0||q.y<0||q.x>W||q.y>H){say('Tap on the plan to add a point.');return}topN();
  const id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
  let prev=null;pins.forEach(o=>{if(!prev||o.n>prev.n)prev=o});   // new point copies size and arrow (on/off and direction) from the previous one
- const p={id,n:n+1,x:q.x,y:q.y,ang:prev?(prev.ang===undefined?-Math.PI/2:prev.ang):-Math.PI/2,r:prev?rOf(prev):DEF_R,text:'',asset:''};
- pins.set(id,p);persist(p);countMsg();draw();openSheet(id);
+ const p={id,n:cur.nextN,x:q.x,y:q.y,ang:prev?(prev.ang===undefined?-Math.PI/2:prev.ang):-Math.PI/2,r:prev?rOf(prev):DEF_R,text:'',asset:''};
+ pins.set(id,p);topN();persist(p);countMsg();draw();openSheet(id);
 }
 // ---------- sheet ----------
 const clipText=c=>c?(c.t?'Filmed '+c.t.slice(0,10)+' '+c.t.slice(11,19):'Film time not known')+(c.d?', '+(c.d<60?c.d.toFixed(1)+' s':Math.floor(c.d/60)+' min '+Math.round(c.d%60)+' s'):''):'';

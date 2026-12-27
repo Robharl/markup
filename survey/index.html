@@ -87,7 +87,7 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 #sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
 #cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
 body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
-#list{z-index:6}#title{cursor:pointer}#pln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
+#list{z-index:6}#title{cursor:pointer}body.inset #swap{display:none}#sets2{flex:0 0 74px}body.inset #sets2{flex:1}.lay{display:flex;gap:8px;margin:0 0 8px;align-items:stretch}.lay .nm{flex:1;min-width:0;text-align:left;padding:10px 12px;overflow-wrap:anywhere}.lay .wk{flex:0 0 116px;padding:0 6px}.lay .off{opacity:.55}.lay button:disabled{opacity:1}.lay i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px}#list .kids .st{margin-left:18px;border-left:2px solid #4a566b}#list .kids .st .go1{font-size:15px;padding:9px 12px}#pln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
 #list .prj{margin:0 0 10px;border-radius:10px;background:#262f3e;overflow:hidden}#list .tr{display:flex;gap:6px;align-items:stretch}#list .tr button{margin:0}#list .tr .go1{flex:1;width:auto;min-width:0;background:none}#list .tr .ed{flex:0 0 64px;width:64px;padding:0;text-align:center;background:none;color:#9fc0ff;font-size:15px}
 #list .kids{border-left:2px solid #4a566b;margin:0 6px 8px 22px}#list .kids .go1{font-size:16px}#list .kids .now{background:#2f5fa8;border-radius:8px}#list small{display:block;color:#aeb8c6;font-size:13px}#list .kids .add{width:auto;background:none;color:#9fc0ff;margin:0}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 </style></head><body>
@@ -98,11 +98,12 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
  <button id="bSel">Select</button>
  <button id="bList">List</button>
  <button id="bReset">Reset sizes</button>
+ <button id="bSets">Sets</button>
  <button id="bBlank">Missing photos</button> <button id="bBlankX" style="display:none">Close check</button>
  <span id="sync" style="font-size:13px;color:#b36b00;font-weight:bold"></span><span id="pmt">Press and hold the plan to add a point.</span>
 </div><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="heads" hidden></button><button id="size" hidden>Name</button><button id="turn" hidden>Turn 90°</button><button id="again" hidden>Another</button><button id="txt" hidden>Edit text</button><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
 <div id="sty"><div id="stt"></div><div id="sw"></div><label id="wl"></label><input id="wr" type="range" min="0" max="1000" step="1"><label id="ol"></label><input id="or" type="range" min="10" max="100" step="5"><button id="stx" style="width:100%">Close</button></div><div id="dlg"><div id="box"></div></div></div>
-<footer><div class="row plan"><button id="doneplan" class="go">Done editing plan</button><button id="swap">Replace plan</button></div><div class="row plan"><button id="rect">Box</button><button id="arrow">Arrow</button><button id="note">Note</button><button id="ortho" class="on">Snap 90°</button></div>
+<footer><div class="row plan"><button id="doneplan" class="go">Done editing plan</button><button id="swap">Replace plan</button><button id="sets2">Sets</button></div><div class="row plan"><button id="rect">Box</button><button id="arrow">Arrow</button><button id="note">Note</button><button id="ortho" class="on">Snap 90°</button></div>
 <div class="row plan"><button id="pan" style="display:none">Move</button><button id="line">Line</button><button id="route">Route</button><button id="edit">Edit</button><button id="style">Style</button></div>
 <div class="row plan"><button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="len">Hide dims</button><button id="exp">Export</button></div></footer>
 <input id="pick" type="file" accept="application/pdf,.pdf" hidden>
@@ -137,7 +138,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 32', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 33', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -170,7 +171,7 @@ const del=(s,k)=>change(s,t=>t.delete(k));
 const range=(s,a,b)=>fetchDb(d=>d.transaction(s).objectStore(s).getAll(IDBKeyRange.bound(a,b,false,true)));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cur)get('marks','-').then(()=>{if(unsaved)save()}).catch(()=>{})});
 /* has the current work been copied out of the phone with Save? the app cannot see whether OneDrive has uploaded it */
-const sig=()=>crc32(new TextEncoder().encode(JSON.stringify([cur.rev||0,cur.marks,cur.points||[]]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
+const sig=(c=cur)=>crc32(new TextEncoder().encode(JSON.stringify([c.rev||0,c.marks,c.points||[]]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
 function copyState(){const e=$('cp');if(!cur){e.textContent='';return}if(unsaved){e.className='bad';e.textContent='LAST CHANGE NOT SAVED';return}const k=cur.copied,same=k&&k.sig===sig();e.className=same?'ok':'';e.textContent=!k?'No copy saved yet':same?'Copy saved '+hhmm(k.t):'Changed since '+hhmm(k.t)}
 const save=()=>put('marks',cur).catch(e=>msg('NOT SAVED: '+(e?.message||e)+'. Take a screenshot, then close and reopen the app.')).catch(e=>msg('NOT SAVED: '+e));
 
@@ -182,6 +183,8 @@ function draw(){
   if(base)g.drawImage(base,0,0,W,H);
   if(hi)g.drawImage(hi.c,hi.x,hi.y,hi.w,hi.h);
   g.lineCap=g.lineJoin='round';
+  const under=shownSets.flatMap(o=>o.marks.filter(m=>!m.cal&&ptsOf(m).length)),line0=p=>{g.beginPath();g.moveTo(p[0].x,p[0].y);for(const q of p.length>1?p.slice(1):p)g.lineTo(q.x,q.y);g.stroke()};
+  for(const m of under)paint(m,ptsOf(m),line0,.5);g.globalAlpha=1;
   const wip=draft||(tool==='rect'&&live&&pend&&{type:'rect',...style(),...pend,x:live.x,y:live.y})||(tool==='rect'&&start&&(live?sizeBox({type:'rect',...style(),a:0},start,live):null))||(tool!=='rect'&&start&&{type:tool==='arrow'?'arrow':'line',heads:1,x1:start.x,y1:start.y,x2:(live||start).x,y2:(live||start).y,...style(),...(tool==='cal'?{color:'#1f8a4c',opacity:1,width:3,cal:true}:{})});
   const all=[...cur.marks,...(wip?[wip]:[])], shape=m=>m===openRoute()&&live&&tool==='route'?[...m.pts,live]:ptsOf(m), chosen=selected();
   const trace=p=>{g.beginPath();g.moveTo(p[0].x,p[0].y);for(const q of p.length>1?p.slice(1):p)g.lineTo(q.x,q.y);g.stroke()};
@@ -198,10 +201,10 @@ function draw(){
   if(start)dot(start,4,'#fff',style().color);
   g.setTransform(dpr,0,0,dpr,0,0);
   if(cur.scale){g.font='600 13px -apple-system,system-ui,sans-serif';g.textBaseline='middle';
-    for(const b of layout(all.filter(m=>!m.cal).map(m=>({m,p:shape(m).map(toScreen),d:shape(m)})),t=>g.measureText(t).width+10,20,v.s,chosen,c.width/dpr)){
+    for(const b of layout([...all,...under].filter(m=>!m.cal).map(m=>({m,p:shape(m).map(toScreen),d:shape(m)})),t=>g.measureText(t).width+10,20,v.s,chosen,c.width/dpr)){
       if(b.lead){g.strokeStyle='#555';g.lineWidth=1;g.beginPath();g.moveTo(b.x+b.w/2,b.y+10);g.lineTo(b.lead.x,b.lead.y);g.stroke();g.fillStyle='#555';g.beginPath();g.arc(b.lead.x,b.lead.y,2.5,0,7);g.fill()}
       g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
-  Pts.paint(planMode());
+  drawOthers();Pts.paint(planMode());
   g.setTransform(dpr,0,0,dpr,0,0);   // the photo points draw with their own offset
   if(comp&&planMode())drawCompass();
   if(tip&&tool!=='note')cross(tip);else if(drag?.cross)cross(toScreen(drag.cross));
@@ -313,7 +316,7 @@ for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;              
   b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);go(true);const rep=()=>{go(false);t=setTimeout(rep,70)};t=setTimeout(rep,400)};
   b.onpointerup=b.onpointercancel=end;b.oncontextmenu=e=>e.preventDefault()}
 $('style').onclick=()=>{if($('sty').classList.toggle('show'))styleUI()};$('stx').onclick=()=>$('sty').classList.remove('show');
-const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();ui();draw()};
+const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();sharePlan();ui();draw()};
 const closeDlg=()=>{document.activeElement?.blur?.();settle();$('dlg').classList.remove('show');draft=start=null;draw()};
 const el=(t,o={},...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
 const row=(...k)=>el('div',{className:'row'},...k);
@@ -344,19 +347,19 @@ function sharpen(){clearTimeout(timer);if(!page)return;timer=setTimeout(async()=
   catch(e){cv.width=0;if(e.name!=='RenderingCancelledException')msg('Drawing problem: '+e.message)}
 },250)}
 
-async function openDoc(id){
-  $('list').classList.remove('show');msg('Opening drawing…');
+async function openDoc(id,keep){
+  const was=keep&&page?{...v,plan:planMode()}:null;$('list').classList.remove('show');msg('Opening drawing…');
   try{
-    const rec=await get('pdf',id);if(!rec)throw Error('drawing not found');
+    if(!place2(id))await loadTree();const at=place2(id),own=at?.k.id||id,rec=await get('pdf',own);if(!rec)throw Error('drawing not found');
     if(!pdfjs){pdfjs=await import('../pdf.min.js');pdfjs.GlobalWorkerOptions.workerSrc=new URL('../pdf.worker.min.js',location.href).href}
     Pts.shut();task?.cancel();seq++;await doc?.destroy();page=null;document.body.classList.remove('open');hi=base=null;
     doc=await pdfjs.getDocument({data:new Uint8Array(rec.data),standardFontDataUrl:new URL('../fonts/',location.href).href}).promise;
     const p=await doc.getPage(1),vp=p.getViewport({scale:1});
-    cur=await get('marks',id)||{id,marks:[]};if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=null;vi=-1;W=vp.width;H=vp.height;
+    cur=await get('marks',id)||{id,marks:[]};if(at?.s){const q=await get('marks',own);cur.setOf=own;cur.setName=at.s.name;cur.scale=q?.scale;cur.compass=q?.compass}shownSets=await loadOthers();if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=null;vi=-1;W=vp.width;H=vp.height;
     const k=2600/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);
     await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
-    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');if(!place2(id))await loadTree();showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
-    setTool('pan');msg(doc.numPages>1?'This PDF has '+doc.numPages+' pages; showing page 1 only.':'');ui();size();fit();
+    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
+    setTool('pan');msg(doc.numPages>1?'This PDF has '+doc.numPages+' pages; showing page 1 only.':'');ui();size();fit();if(was){Object.assign(v,{s:was.s,x:was.x,y:was.y});if(was.plan)setMode(true);draw();sharpen()}
   }catch(e){msg('Could not open: '+e.message);draw()}
 }
 /* the tree: projects hold plans. One record in 'marks' keeps names and order; each plan keeps its PDF, markup and points under the plan's id, as before.
@@ -365,10 +368,41 @@ const TREE='~tree';let tree=null,openPrj=null;
 const saveTree=()=>change('marks',t=>t.put(tree));
 async function loadTree(){const t=await get('marks',TREE)||{id:TREE,projects:[]},ids=await fetchDb(d=>d.transaction('pdf').objectStore('pdf').getAllKeys()),have=new Set(t.projects.flatMap(p=>p.plans.map(k=>k.id)));let n=0;
   for(const id of ids)if(!have.has(id)){const rec=await get('pdf',id);t.projects.push({id:'p'+id,name:rec.name||'Project',plans:[{id,name:'Main plan',main:true}]});n++}
+  // the same for a set: its record names the plan it belongs to
+  const keys=await fetchDb(d=>d.transaction('marks').objectStore('marks').getAllKeys()),known=new Set(t.projects.flatMap(p=>p.plans.flatMap(k=>(k.sets||[]).map(s=>s.id))));
+  for(const id of keys)if(id!==TREE&&!ids.includes(id)&&!known.has(id)){const m=await get('marks',id),k=m?.setOf&&t.projects.flatMap(p=>p.plans).find(k=>k.id===m.setOf);if(k){newSet(k,id,m.setName||'Set');n++}}
   tree=t;if(n)await saveTree();return t}
-const place2=id=>{for(const p of tree?.projects||[]){const k=p.plans.find(k=>k.id===id);if(k)return{p,k}}return null};
-const saveName=()=>{const a=place2(cur.id);return!a?$('name').textContent:a.k.main?a.p.name:a.p.name+' - '+a.k.name};   // the first plan saves under the project's name alone, as before
-function showWhere(){const a=cur&&place2(cur.id);if(a){$('name').textContent=a.p.name;$('pln').textContent=a.k.name}}
+const TINT=['#0b62d6','#c2410c','#7c3aed','#0f766e','#be185d','#a16207'],GREY='#4b5563';
+function newSet(k,id,name){k.sets??=[];if(!k.sets.length&&!k.hide)k.hide=[k.id];k.sets.push({id,name,color:TINT[k.sets.length%TINT.length]})}   // the build's measuring photos start switched off under a set
+const place2=id=>{for(const p of tree?.projects||[])for(const k of p.plans){if(k.id===id)return{p,k};const s=k.sets?.find(s=>s.id===id);if(s)return{p,k,s}}return null};
+const saveName=()=>{const a=place2(cur.id);return!a?$('name').textContent:(a.k.main?a.p.name:a.p.name+' - '+a.k.name)+(a.s?' - '+a.s.name:'')};   // the first plan saves under the project's name alone, as before
+function showWhere(){const a=cur&&place2(cur.id);document.body.classList.toggle('inset',!!a?.s);if(a){$('name').textContent=a.s?a.p.name+', '+a.k.name:a.p.name;$('pln').textContent=a.s?a.s.name:a.k.name+(a.k.sets?.length?' (Build)':'')}}
+/* sets: each service on a plan is a record of its own (points, photos, markup) over the plan's PDF. Others can be shown under the one being worked in, never changed from here */
+let shownSets=[];
+const layersOf=k=>[{id:k.id,name:'Build',color:GREY},...(k.sets||[])];
+async function loadOthers(){const a=cur&&place2(cur.id);if(!a?.k.sets?.length)return[];const out=[];
+  for(const l of layersOf(a.k))if(l.id!==cur.id&&!(a.k.hide||[]).includes(l.id)){const m=await get('marks',l.id);if(m)out.push({...l,marks:m.marks||[],points:m.points||[]})}return out}
+async function sharePlan(){if(!cur.setOf)return;try{const c0=cur,q=await get('marks',c0.setOf);if(q){q.scale=c0.scale;if(c0.compass)q.compass=c0.compass;else delete q.compass;await change('marks',t=>t.put(q))}}catch(e){msg('NOT SAVED: '+(e?.message||e))}}
+const spot=p=>({x:v.x+p.x/Pts.K*v.s,y:v.y+p.y/Pts.K*v.s,r:Math.max(Pts.rOf(p)/Pts.K*v.s,5)});
+function drawOthers(){if(!shownSets.length)return;g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=.75;g.textAlign='center';g.textBaseline='middle';
+  for(const o of shownSets)for(const p of o.points){const{x,y,r}=spot(p);g.fillStyle=g.strokeStyle=o.color;if(p.ang!=null){g.lineWidth=Math.max(r*.25,1.5);g.beginPath();g.moveTo(x,y);g.lineTo(x+Math.cos(p.ang)*r*1.9,y+Math.sin(p.ang)*r*1.9);g.stroke()}
+    g.fillRect(x-r,y-r,2*r,2*r);g.lineWidth=Math.max(r*.15,1);g.strokeStyle='#fff';g.strokeRect(x-r,y-r,2*r,2*r);if(r>=7){g.fillStyle='#fff';g.font='bold '+Math.round(r*1.05)+'px Arial';g.fillText(p.n,x,y+r*.07)}}
+  g.globalAlpha=1;g.textAlign='left'}
+/* a tap on a square: look at that point of another set, without changing it */
+function tapOther(cx,cy){const b=$('stage').getBoundingClientRect(),X=cx-b.left,Y=cy-b.top;let best=null,d=1e9;for(const o of shownSets)for(const p of o.points){const s=spot(p),q=Math.hypot(X-s.x,Y-s.y);if(q<Math.max(s.r+4,16)&&q<d){best={o,p};d=q}}
+  if(!best)return false;const{o,p}=best,im=el('img',{alt:''});im.style.cssText='max-width:100%;max-height:45vh;display:none;border-radius:6px';
+  $('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);   // the click of this same tap must not press a button of the box
+  dialog(el('p',{textContent:o.name+', point '+p.n+(p.text?': '+p.text:'')}),im,row(el('button',{textContent:'Work in '+o.name,onclick:()=>{closeDlg();openDoc(o.id,true)}}),el('button',{textContent:'Close',className:'go',onclick:closeDlg})));
+  get('blob',o.id+'/'+p.id).then(async z=>z||get('blob',o.id+'/'+p.id+'|s')).then(z=>{if(!z)return;const u=URL.createObjectURL(z.blob);im.onload=()=>URL.revokeObjectURL(u);im.src=u;im.style.display='block'}).catch(()=>{});return true}
+function setsBox(){if(!page)return;endRoute();const{p,k}=place2(cur.id),L=layersOf(k),rows=L.map(l=>{const me=l.id===cur.id,off=!me&&(k.hide||[]).includes(l.id),n=el('button',{className:'nm'+(off?' off':'')}),i=el('i');i.style.background=l.color;n.append(i,l.name+(me?'':off?': off':': shown'));
+    n.disabled=me;n.onclick=async()=>{k.hide=off?k.hide.filter(z=>z!==l.id):[...(k.hide||[]),l.id];try{await saveTree()}catch(e){msg('NOT SAVED: '+(e?.message||e))}shownSets=await loadOthers();draw();setsBox()};
+    return el('div',{className:'lay'},n,el('button',{className:'wk'+(me?' go':''),textContent:me?'Working here':'Work here',disabled:me,onclick:()=>{closeDlg();openDoc(l.id,true)}}))});
+  dialog(el('p',{textContent:(k.sets?.length?'Sets on "'+k.name+'". Tap a name to show or hide it. Only the one you are working in can be changed.':'A set holds the points, photos and markup of one service on "'+k.name+'". What is on the plan now is its Build.')}),...rows,row(el('button',{textContent:'+ Add markup set',onclick:()=>addSet(p,k)}),el('button',{textContent:'Close',className:'go',onclick:closeDlg})))}
+function addSet(p,k){const t=el('input',{placeholder:'e.g. Electrical'});
+  dialog(el('p',{textContent:'New markup set on "'+k.name+'". Name the service:'}),row(t),row(el('button',{textContent:'Add',className:'go',onclick:async()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(layersOf(k),n))return wrong(t,'This plan already has a set with that name.');const id='s'+Date.now();
+    try{await change('marks',q=>q.put({id,setOf:k.id,setName:n,marks:[],points:[]}));newSet(k,id,n);await saveTree();closeDlg();await openDoc(id,!!page&&place2(cur.id)?.k.id===k.id)}catch(e){closeDlg();msg('NOT SAVED: '+(e?.message||e))}}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
+function editSet(k,s){const t=el('input',{value:s.name});
+  dialog(el('p',{textContent:'Set name:'}),row(t),row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(layersOf(k),n,s))return wrong(t,'This plan already has a set with that name.');treeDo(async()=>{const q=cur?.id===s.id?cur:await get('marks',s.id);q.setName=n;await change('marks',z=>z.put(q));s.name=n;shownSets=await loadOthers()})}}),el('button',{textContent:'Cancel',onclick:closeDlg})))}
 const taken=(list,name,me)=>list.some(z=>z!==me&&z.name.toLowerCase()===name.toLowerCase());
 const wrong=(t,say)=>{t.style.outline='3px solid #e0322b';t.focus();if(say)$('box').querySelector('p').textContent=say};
 async function treeDo(f){try{await f();await saveTree();closeDlg();showWhere();await showList()}catch(e){closeDlg();await loadTree().catch(()=>{});msg('NOT SAVED: '+(e?.message||e))}}
@@ -387,14 +421,16 @@ async function showList(){const n=++listN;
   await loadTree();const here=cur&&place2(cur.id);if(openPrj===null)openPrj=(here?.p||(tree.projects.length===1?tree.projects[0]:null))?.id??'';
   for(const p of tree.projects){const open=p.id===openPrj,box=el('div',{className:'prj'}),head=btn((open?'\u25be ':'\u25b8 ')+p.name,'go1',()=>{openPrj=open?'':p.id;showList()});
     if(!open)head.append(el('small',{textContent:p.plans.length?p.plans.map(k=>k.name).join(', '):'No plans yet'}));box.append(el('div',{className:'tr'}));box.firstChild.append(head,btn('Edit','ed',()=>editProject(p)));
-    if(open){const kids=el('div',{className:'kids'});for(const k of p.plans){const m=await get('marks',k.id),c=(m?.points||m?.pins||[]).length,b=btn(k.name,'go1'+(k===here?.k?' now':''),()=>openDoc(k.id));b.append(el('small',{textContent:c+' point'+(c===1?'':'s')+(k===here?.k?', open now':'')}));
-        const r=el('div',{className:'tr'});r.append(b,btn('Edit','ed',()=>editPlan(p,k)));kids.append(r)}
+    if(open){const kids=el('div',{className:'kids'});for(const k of p.plans){const line=async(id,name,pre,on,edit)=>{const m=await get('marks',id),c=(m?.points||m?.pins||[]).length,b=btn(name,'go1'+(on?' now':''),()=>openDoc(id));b.append(el('small',{textContent:pre+c+' point'+(c===1?'':'s')+(m?.copied?(m.copied.sig===sig(m)?', copy saved ':', changed since ')+hhmm(m.copied.t):c||m?.marks?.length?', no copy saved yet':'')+(on?', open now':'')}));
+          const r=el('div',{className:'tr'});r.append(b,btn('Edit','ed',edit));return r};
+        kids.append(await line(k.id,k.name,k.sets?.length?'Build: ':'',here?.k===k&&!here.s,()=>editPlan(p,k)));
+        const st=el('div',{className:'st'});for(const s of k.sets||[])st.append(await line(s.id,s.name,'',here?.s===s,()=>editSet(k,s)));st.append(btn('+ Add markup set','add',()=>addSet(p,k)));kids.append(st)}
       kids.append(btn('+ Add plan','add',()=>addPlan(p)));box.append(kids)}
     out.push(box)}
   if(n!==listN)return;out.push(el('div',{id:'ver',textContent:'Version '+VERSION}));L.replaceChildren(...out);L.classList.add('show');
 }
 $('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else{openPrj=null;showList()}};
-$('title').onclick=()=>$('files').click();
+$('title').onclick=()=>$('files').click();$('bSets').onclick=$('sets2').onclick=setsBox;
 let newName='',newPlan=null,swapping=false;
 /* replace plan: a corrected PDF under the same points and markup; the plan it replaces is kept once, so it can be put back */
 $('swap').onclick=()=>{if(!page)return;endRoute();const id=cur.id,more=el('div');
@@ -443,7 +479,7 @@ $('more').onclick=()=>{const m=selected();if(!m)return;snap();m.open=true;setToo
 /* export: markups are added as vectors to page 1 of the original PDF; the stored drawing is not changed */
 async function buildPdf(){
   const L=window.PDFLib||await new Promise((ok,no)=>{const e=el('script',{src:'../pdf-lib.min.js',onload:()=>ok(window.PDFLib),onerror:()=>no(Error('export part not loaded'))});document.head.append(e)});
-  const rec=await get('pdf',cur.id), out=await L.PDFDocument.load(rec.data,{updateMetadata:false}), pg=out.getPages()[0], vp=page.getViewport({scale:1});
+  const rec=await get('pdf',cur.setOf||cur.id), out=await L.PDFDocument.load(rec.data,{updateMetadata:false}), pg=out.getPages()[0], vp=page.getViewport({scale:1});
   const [ox,oy]=vp.convertToPdfPoint(0,0),[ax,ay]=vp.convertToPdfPoint(1,0),[bx,by]=vp.convertToPdfPoint(0,1);      // draw in screen-style page coordinates, whatever the page rotation
   const rgb=h=>L.rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)), font=await out.embedFont(L.StandardFonts.HelveticaBold), F=pg.node.newFontDictionary('MarkupF',font.ref);
   const gs=a=>L.setGraphicsState(pg.node.newExtGState('MarkupG',out.context.obj({Type:'ExtGState',CA:a,ca:a})));
@@ -558,8 +594,8 @@ async function showCompass(p){const id=cur.id,k=cur.compass||await readNorth();i
   const w=c.width/dpr,q=c.height/dpr,fit=(z,m)=>Math.max(CR+4,Math.min(m-CR-4,z));comp={...k,x:fit(p.x,w),y:fit(p.y,q)};msg('Double tap the compass to close it.'+(k.rough?' North is only to the nearest 45\u00b0: set it exactly under the scale button.':''));draw()}
 async function askCompass(p){const k=cur.compass||await readNorth()||{n:0,sides:['','','','']},a=num('Degrees, e.g. 53.5'),f=['Top','Right','Bottom','Left'].map((t,i)=>el('input',{placeholder:t+' side',value:k.sides[i]}));a.value=k.n;
   dialog(el('p',{textContent:'Compass. North, in degrees clockwise from the top of the sheet:'}),row(a),el('p',{textContent:'Short names for the four sides (can be left blank):'}),row(f[0],f[1]),row(f[2],f[3]),
-    row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=parseFloat(a.value.replace(',','.'));if(!isFinite(n)){a.style.outline='3px solid #e0322b';return}cur.compass={n:((n%360)+360)%360,sides:f.map(i=>i.value.trim().slice(0,8))};save();closeDlg();const w=c.width/dpr,q=c.height/dpr;showCompass(p||comp||{x:w/2,y:q/2})}}),
-      ...(cur.compass?[el('button',{textContent:'Read from plan',onclick:()=>{delete cur.compass;save();closeDlg();showCompass(p||comp||{x:c.width/dpr/2,y:c.height/dpr/2})}})]:[]),el('button',{textContent:'Cancel',onclick:closeDlg})))}
+    row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=parseFloat(a.value.replace(',','.'));if(!isFinite(n)){a.style.outline='3px solid #e0322b';return}cur.compass={n:((n%360)+360)%360,sides:f.map(i=>i.value.trim().slice(0,8))};save();sharePlan();closeDlg();const w=c.width/dpr,q=c.height/dpr;showCompass(p||comp||{x:w/2,y:q/2})}}),
+      ...(cur.compass?[el('button',{textContent:'Read from plan',onclick:()=>{delete cur.compass;save();sharePlan();closeDlg();showCompass(p||comp||{x:c.width/dpr/2,y:c.height/dpr/2})}})]:[]),el('button',{textContent:'Cancel',onclick:closeDlg})))}
 function drawCompass(){const{x,y,n,sides}=comp,rad=d=>(d-90)*Math.PI/180,at=(d,r)=>[x+Math.cos(rad(d))*r,y+Math.sin(rad(d))*r],F=s=>g.font=s+'px -apple-system,system-ui,sans-serif';g.save();g.textAlign='center';g.textBaseline='middle';g.lineCap='round';
   g.beginPath();g.arc(x,y,CR,0,7);g.fillStyle='rgba(255,255,255,.5)';g.fill();g.strokeStyle='rgba(28,36,48,.75)';g.lineWidth=2;g.stroke();
   for(let d=0;d<360;d+=15){const big=d%90===0;g.lineWidth=big?2:1;g.beginPath();g.moveTo(...at(n+d,CR-1));g.lineTo(...at(n+d,CR-(big?9:5)));g.stroke()}
@@ -650,7 +686,7 @@ const planMode=()=>document.body.classList.contains('plan');
 const num2=n=>String(n).padStart(2,'0');
 let asking=false;
 const ask=(q,yes,no)=>new Promise(ok=>{asking=true;const b=(t,r,c)=>row(el('button',{textContent:t,className:c,onclick:()=>{asking=false;closeDlg();ok(r)}}));dialog(el('p',{textContent:q}),b(yes,true,'go'),b(no,false,''))});
-Pts.init({ask,g,v,dpr,get,put,del,range,rect:()=>$('stage').getBoundingClientRect(),view(s,x,y){const moved=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(moved)sharpen()}});
+Pts.init({other:tapOther,ask,g,v,dpr,get,put,del,range,rect:()=>$('stage').getBoundingClientRect(),view(s,x,y){const moved=v.s!==s||v.x!==x||v.y!==y;v.s=s;v.x=x;v.y=y;draw();if(moved)sharpen()}});
 const loadImg=b=>new Promise((ok,no)=>{const u=URL.createObjectURL(b),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);ok(i)};i.onerror=()=>{URL.revokeObjectURL(u);no(Error('a photo could not be read'))};i.src=u});
 /* whole project as one zip: Photos, Marked up, Plan, notes. The laptop script unpacks zips that hold survey-project.txt */
 const CRC=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0});
@@ -703,9 +739,9 @@ async function saveProject(small){
       if(Pts.hasVid(p)){const st=p.still&&await Pts.working(p.id+'|s'),l='  Video: '+(Pts.clipText(p.clip)||'clip')+(p.vlocal?'':'. Full clip: in the Camera app');txt.push(l);if(st)await add('Videos/'+no+' still.jpg',await withInfo(st,name+'\n'+txt[0]+'\n'+l,{project:name,point:d})||st)}
       const vid=!small&&p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
-    prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.id)).data]));
+    prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.setOf||cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
     if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
     const note=el('p',{textContent:(small?'SMALL COPY. ':same?'NOTHING HAS CHANGED since the copy saved at '+hhmm(me.copied.t)+'. ':'')+points.length+' point'+(points.length===1?'':'s')+'. '+(bare.length?'No photo on point '+bare.join(', ')+'. ':'')+f.name+', '+(f.size/1048576).toFixed(1)+' MB. Your work is already kept on this phone; this makes a copy. '+(small?'Tap Save, then send it straight to the Claude app if it is listed, or Save to Files and attach it to the chat.':'Tap Save, then Save to Files, and choose the folder.')});
@@ -720,5 +756,5 @@ $('editplan').onclick=()=>setMode(true);$('doneplan').onclick=()=>setMode(false)
 
 if('serviceWorker' in navigator)(navigator.serviceWorker.controller&&navigator.serviceWorker.addEventListener('controllerchange',()=>msg('Update downloaded. Close and reopen the app to use it.'))),navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('off').textContent='Offline ready';$('off').className='ok'}).catch(e=>$('off').textContent='Offline failed');
 let last;try{last=localStorage.sv_last}catch{}
-if(last&&await get('pdf',last))openDoc(last);else showList();
+if(last&&(await loadTree(),place2(last)))openDoc(last);else showList();
 </script></body></html>
