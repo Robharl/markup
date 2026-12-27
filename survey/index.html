@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 22', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 23', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -455,7 +455,9 @@ function pull(p,o){const m=selected();
   else if(drag.kind==='rot'){const q=toPage(p);let a=Math.round(Math.atan2(q.y-m.y,q.x-m.x)*180/Math.PI);const n=Math.round(a/90)*90;if(Math.abs(a-n)<4)a=n;m.a=a*Math.PI/180;msg('Angle '+(((-a%360)+360)%360)+'\u00b0')}
   else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;if(m.type==='rect'){m.x+=dx;m.y+=dy}else ptsOf(m).map(q=>({x:q.x+dx,y:q.y+dy})).forEach((q,i)=>setPt(m,i,q))}
   else{v.x+=p.x-o.x;v.y+=p.y-o.y}}
-c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;c.setPointerCapture(e.pointerId);const p=at(e);pts.set(e.pointerId,p);
+c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;
+  if(e.isPrimary&&pts.size){if(drag?.moved&&drag.kind!=='none')save();pts.clear();wait=drag=live=tip=null;roam=false}   // first finger down: any other touch still listed was lifted without the page being told
+  c.setPointerCapture(e.pointerId);const p=at(e);pts.set(e.pointerId,p);
   if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}wait=live=tip=drag=null;roam=false;clearTimeout(freeT);ui()}
   else if(tool==='edit'){clearTimeout(freeT);drag=grab(p);
     if(!free||drag.kind==='none'){const d=drag;d.wait=true;if(d.kind==='none')d.pick=pickAt(p)?.id;

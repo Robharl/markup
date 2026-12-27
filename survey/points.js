@@ -127,6 +127,7 @@ function handleAt(p){if(p.ang==null)return null;const s=toScr(p),l=Math.max(rOf(
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 // ---------- pointer ----------
 cv.addEventListener('pointerdown',e=>{
+ if(e.isPrimary&&P.size){const d=drag;P.clear();drag=null;if(d&&(d.dragged||d.changed)&&d.p)persist(d.p)}   // first finger down: any other touch still listed was lifted without the page being told
  cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(P.size>1){if(drag?.kind==='dot'){drag.p.x=drag.x0;drag.p.y=drag.y0;draw()}   // second finger = zoom, so put the dot back
   drag={kind:'pinch'};return}
@@ -378,7 +379,7 @@ function peHit(x,y){
  ed.p.dims.forEach((d,i)=>{const a=toS(d.a),b=toS(d.b),dd=Math.hypot(x-(a.x+b.x)/2,y-(a.y+b.y)/2);if(dd<=20&&dd<bd){bd=dd;best={i,k:'lbl'}}});
  return best;
 }
-pc.addEventListener('pointerdown',e=>{if(!ed)return;pc.setPointerCapture(e.pointerId);const q=pLocal(e);const now=Date.now();for(const [k,v] of [...EP]){if(k!==e.pointerId&&now-(v.t||0)>1500)EP.delete(k)}if(!EP.size)ed.drag=null;q.t=now;EP.set(e.pointerId,q);
+pc.addEventListener('pointerdown',e=>{if(!ed)return;if(e.isPrimary)EP.clear();pc.setPointerCapture(e.pointerId);const q=pLocal(e);const now=Date.now();for(const [k,v] of [...EP]){if(k!==e.pointerId&&now-(v.t||0)>1500)EP.delete(k)}if(!EP.size)ed.drag=null;q.t=now;EP.set(e.pointerId,q);
  if(EP.size>1){ed.drag={kind:'pinch'};$('peMsg').textContent='Two touches seen, lift all fingers and tap again.';return}
  const h=ed.pending||S.readonly?null:peHit(q.x,q.y);
  if(document.activeElement&&document.activeElement.tagName==='INPUT')document.activeElement.blur();
@@ -589,7 +590,7 @@ function cStartDrag(q){
   if(bi>=0)return{t:'handle',k,i:bi,moved:0,changed:false};
   }}
  return{t:'pan',moved:0}}
-cw.addEventListener('pointerdown',e=>{if(!C||!C.rw)return;try{cw.setPointerCapture(e.pointerId)}catch(_){}
+cw.addEventListener('pointerdown',e=>{if(!C||!C.rw)return;if(e.isPrimary)C.ptr.clear();try{cw.setPointerCapture(e.pointerId)}catch(_){}
  const q=cPt(e),now=Date.now();C.ptr.forEach((v,k)=>{if(now-v.t>1500)C.ptr.delete(k)});
  C.ptr.set(e.pointerId,{x:q.x,y:q.y,t:now});
  if(C.ptr.size===1)C.drag=cStartDrag(q);
