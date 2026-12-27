@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 29', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 30', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -388,7 +388,7 @@ $('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
 const hint=()=>msg(tool==='edit'&&!planMode()?'':({line:start?'Now the end point: press and hold, let go to set.':'Start point: press and hold, let go to set.',
   arrow:start?'Now the arrow head: press and hold, let go to set.':'Arrow tail: press and hold, let go to set.',
   rect:pend?'Press and hold to place the box, let go to set.':start?'Opposite corner: press and hold, drag to size it, let go to set.':'First corner: press and hold, let go to set.',note:'Press and hold where the note goes.',cal:start?'Now the other end of the known dimension.':'Known dimension: press and hold at one end, let go to set.',route:'Press and hold at each bend, let go to set.',
-  edit:!selected()?'Tap an item to select it. Drag to pan.':!free?'Selected. Press and hold it to move or change it.'+(selected().type==='line'||selected().type==='route'?' Double tap to type a length.':''):selected().type==='rect'?'Drag a corner to resize, the box to move it, or the yellow dot to turn it.':selected().type==='note'?'Drag the note to move it.':'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.'})[tool]);
+  edit:!selected()?'Tap an item to select it. Drag to pan.':!free?'Selected. Press and hold it to move or change it.'+(selected().type==='line'||selected().type==='route'?' Double tap to type a length.':selected().type==='rect'?' Double tap to type its size.':''):selected().type==='rect'?'Drag a corner to resize, the box to move it, or the yellow dot to turn it.':selected().type==='note'?'Drag the note to move it.':'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.'})[tool]);
 const setTool=t=>{lock();if(t!=='edit')sel=null;if(t==='pan')t='edit';tool=t;start=live=draft=tip=drag=wait=hit=null;roam=false;vi=-1;for(const k of['pan','line','route','edit','rect','arrow','note'])$(k).classList.toggle('on',t===k);if(page){hint();ui();draw()}};
 $('pan').onclick=()=>setTool('pan');$('line').onclick=()=>{endRoute();setTool('line')};$('route').onclick=()=>setTool('route');
 $('edit').onclick=()=>{endRoute();setTool('edit')};$('fit').onclick=()=>page&&fit();
@@ -507,7 +507,7 @@ function twice(p){const t=Date.now(),a=tap1,on=comp&&gap(comp,p)<CR,m=on?null:pi
   if(!a||a.id!==id||t-a.t>450||gap(a.p,p)>30)return false;
   if(id==='compass'){tap1=comp=null;msg('Compass closed.');return true}
   if(id==='blank'){tap1=null;showCompass(p);return true}
-  if(start||openRoute()||(m.type!=='line'&&m.type!=='route'))return false;tap1=null;typeLength(m,p);return true}
+  if(start||openRoute()||(m.type!=='line'&&m.type!=='route'&&m.type!=='rect'))return false;tap1=null;(m.type==='rect'?typeBox:typeLength)(m,p);return true}
 /* see-through compass over the plan. Directions come from the plan's text, such as "NW (Ailsa Craig)" beside a side and "North is 53.5\u00b0 clockwise from top of sheet", or are typed in by the user */
 const CR=84,EIGHT=['N','NE','E','SE','S','SW','W','NW'];let comp=null;
 const short=t=>{const w=t.trim().split(/\s+/)[0]||'';return w.length>5?w.slice(0,4).replace(/[aeiou]+$/i,''):w};
@@ -532,6 +532,19 @@ function drawCompass(){const{x,y,n,sides}=comp,rad=d=>(d-90)*Math.PI/180,at=(d,r
 /* a drag that leaves a bend on a straight run takes that bend out, so the run is one leg again; bends that were already there are left alone */
 function straighten(m,i){if(m?.type!=='route')return 0;const was=JSON.parse(cur.undo.at(-1)||'[]').find(k=>k.id===m.id)?.pts,same=was?.length===m.pts.length;let n=0;
   for(const j of[i+1,i,i-1])if(m.pts.length>2&&inLine(m.pts,j)&&!(same&&inLine(was,j))){m.pts.splice(j,1);n++}return n}
+/* double tap a box: type its size. The corner nearest the tap moves, the opposite one stays. Under 50 is read as metres, 50 and over as mm */
+function typeBox(m,p){if(!cur.scale){msg('Set the scale first, then a size can be typed.');return}
+  if(tool!=='edit')setTool('edit');sel=m.id;lock();
+  const q=corners(m).map(toScreen);let i=0;q.forEach((z,j)=>{if(gap(p,z)<gap(p,q[i]))i=j});
+  const flat=Math.abs(Math.cos(m.a))>=Math.SQRT1_2,A=num('e.g. 6.5 or 6500'),D=num('e.g. 6.5 or 6500'),show=()=>{vi=i;ui();draw()},mm=t=>{const n=val(t);return Math.round(n<50?n*1000:n)};
+  A.value=flat?m.w:m.h;D.value=flat?m.h:m.w;A.oninput=D.oninput=e=>e.target.style.outline='';
+  const set=()=>{const a=mm(A),d=mm(D);if(!a||!d)return;const o=corners(m)[(i+2)%4];snap();m.w=flat?a:d;m.h=flat?d:a;const n=corners(m)[(i+2)%4];m.x+=o.x-n.x;m.y+=o.y-n.y;
+    closeDlg();vi=-1;save();ui();draw();msg('Box set to '+a+' mm across x '+d+' mm down. Undo puts it back.')};
+  A.onkeydown=e=>{if(e.key==='Enter'){D.focus();D.select()}};D.onkeydown=e=>{if(e.key==='Enter')set()};
+  dialog(el('p',{textContent:'Size of this box. 6.5 (metres) and 6500 (mm) mean the same. The corner with the yellow dot moves, the opposite one stays.'}),
+    row(el('span',{textContent:'Across'}),A),row(el('span',{textContent:'Down'}),D),row(el('button',{textContent:'Set',className:'go',onclick:set}),
+    el('button',{textContent:'Move another corner',onclick:()=>{i=(i+1)%4;show()}}),el('button',{textContent:'Cancel',onclick:()=>{vi=-1;closeDlg();ui();draw()}})));
+  for(const t of[A,D])t.previousSibling.style.cssText='flex:0 0 70px;align-self:center';show();A.focus();A.select()}
 function typeLength(m,p){if(!cur.scale){msg('Set the scale first, then a length can be typed.');return}
   if(tool!=='edit')setTool('edit');sel=m.id;lock();
   const q=ptsOf(m).map(toScreen),off=(a,b)=>{const x=b.x-a.x,y=b.y-a.y,k=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1)));return gap(p,{x:a.x+k*x,y:a.y+k*y})};
