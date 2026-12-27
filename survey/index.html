@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 25', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 26', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -168,6 +168,7 @@ function draw(){
     if(m===chosen&&!$('sty').classList.contains('show')){g.strokeStyle='#ffc861aa';g.lineWidth=(m.type==='note'?0:m.width)+10/v.s;trace(outline(m,p))}
     paint(m,p,trace,tip&&(m===wip||m===chosen||m.open)?.45:1);
     if(m.open)for(const q of p)q===live||dot(q,4,'#fff',m.color);
+    if(m.type==='route'&&!(m===chosen&&free))for(let i=1;i<p.length-1;i++)if(inLine(p,i))dot(p[i],4.5,'#fff',m.color);
     if(m===chosen&&!free&&vi>=0&&p[vi])dot(p[vi],10,'#ffc861','#1c2430');
     if(m===chosen&&free){if(m.type==='route')for(let i=1;i<p.length;i++)if(dist([p[i-1],p[i]])*v.s>70)dot(mid(p[i-1],p[i]),6,'#ffc861','#1c2430');
       if(m.type==='rect'&&!tip){const h=spin(m);g.strokeStyle='#1c2430';g.lineWidth=2/v.s;trace([m,h]);dot(h,11,'#ffc861','#1c2430')}
@@ -176,6 +177,7 @@ function draw(){
   g.setTransform(dpr,0,0,dpr,0,0);
   if(cur.scale){g.font='600 13px -apple-system,system-ui,sans-serif';g.textBaseline='middle';
     for(const b of layout(all.filter(m=>!m.cal).map(m=>({m,p:shape(m).map(toScreen),d:shape(m)})),t=>g.measureText(t).width+10,20,v.s,chosen,c.width/dpr)){
+      if(b.lead){g.strokeStyle='#555';g.lineWidth=1;g.beginPath();g.moveTo(b.x+b.w/2,b.y+10);g.lineTo(b.lead.x,b.lead.y);g.stroke();g.fillStyle='#555';g.beginPath();g.arc(b.lead.x,b.lead.y,2.5,0,7);g.fill()}
       g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
   Pts.paint(planMode());
   g.setTransform(dpr,0,0,dpr,0,0);   // the photo points draw with their own offset
@@ -207,6 +209,7 @@ function paint(m,p,trace,dim){                       // dim fades an item while 
     g.save();g.translate(m.x+b.S*.4,m.y+b.S*.28);g.scale(b.S/100,b.S/100);g.font=FONT;g.textBaseline='alphabetic';g.fillStyle=m.color;b.L.forEach((t,i)=>g.fillText(t,0,i*125+95));g.restore()}
   else trace(p);
   g.globalAlpha=1}
+const inLine=(p,i)=>{const a=p[i-1],q=p[i],b=p[i+1];if(!a||!b)return false;const x=b.x-a.x,y=b.y-a.y,L=Math.hypot(x,y);return L>0&&Math.abs((q.x-a.x)*y-(q.y-a.y)*x)/L<.05&&(q.x-a.x)*x+(q.y-a.y)*y>=0&&(q.x-b.x)*x+(q.y-b.y)*y<=0};   // bend i lies on the straight between its neighbours
 const openRoute=()=>cur?.marks.find(m=>m.open);
 const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const dist=p=>p.slice(1).reduce((t,q,i)=>t+Math.hypot(q.x-p[i].x,q.y-p[i].y),0);   // in PDF points
@@ -214,10 +217,11 @@ const fmt=d=>(d*cur.scale.m).toFixed(2)+' m';
 /* dimension labels for screen and PDF: totals and single lines first, then legs; each takes the first spot that is clear of the others */
 function layout(items,wide,h,k,chosen,W0){
   const out=[], hits=b=>out.some(o=>b.x<o.x+o.w+2&&o.x<b.x+b.w+2&&b.y<o.y+h+2&&o.y<b.y+h+2);
-  const put=(t,q,spots,edge,must)=>{const w=wide(t),bs=spots(w).map(([x,y])=>{x-=w/2;if(W0&&q.x>0&&q.x<W0)x=Math.max(2,Math.min(W0-w-2,x));return{x,y:y-h/2,w,t,edge}});
-    const b=bs.find(b=>!hits(b))||(must?bs[0]:null);if(b)out.push(b)};
-  const along=(a,b,m)=>w=>{const L=Math.hypot(b.x-a.x,b.y-a.y)||1,q=mid(a,b);let nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L;if(ny>0||(ny===0&&nx<0)){nx=-nx;ny=-ny}
+  const put=(t,q,spots,edge,must,fit)=>{const w=wide(t),bs=spots(w).map(([x,y])=>{x-=w/2;if(W0&&q.x>0&&q.x<W0)x=Math.max(2,Math.min(W0-w-2,x));return{x,y:y-h/2,w,t,edge}});
+    const b=fit?bs.find(b=>!hits(b)&&fit(b)===2)||bs.find(b=>!hits(b)&&fit(b)===1):bs.find(b=>!hits(b))||(must?bs[0]:null);if(b)out.push(b);return b};
+  const along=(a,b,m,far)=>w=>{const L=Math.hypot(b.x-a.x,b.y-a.y)||1,q=mid(a,b);let nx=(b.y-a.y)/L,ny=-(b.x-a.x)/L;if(ny>0||(ny===0&&nx<0)){nx=-nx;ny=-ny}
     const d=Math.abs(nx)*w/2+Math.abs(ny)*h/2+m.width*k/2+(m===chosen?14:5), side=[[q.x+nx*d,q.y+ny*d],[q.x-nx*d,q.y-ny*d]];
+    if(far){const e=[1.6,2.4].flatMap(n=>[[q.x+nx*d*n,q.y+ny*d*n],[q.x-nx*d*n,q.y-ny*d*n]]),s=[.45,-.45].flatMap(n=>side.map(([x,y])=>[x+ny*h*n*2,y-nx*h*n*2]));side.push(...s,...e)}
     return m!==chosen&&L>w*1.6?[[q.x,q.y],...side]:side};
   for(const {m,p} of items)if(m.type==='rect'){const t=[m.text,m===chosen||!m.id?m.w+' x '+m.h:''].filter(Boolean).join('  '),xs=p.map(q=>q.x),ys=p.map(q=>q.y),W=Math.max(...xs)-Math.min(...xs),H=Math.max(...ys)-Math.min(...ys),q=mid(p[0],p[2]);
     if(t&&(!W0||m===chosen||Math.max(W,H)>24))put(t,q,w=>[...(W>w+6&&H>h+4?[[q.x,q.y]]:[]),[q.x,q.y+H/2+h/2+4],[q.x,q.y-H/2-h/2-4],[q.x+W/2+w/2+4,q.y],[q.x-W/2-w/2-4,q.y]],null,true)}
@@ -225,8 +229,13 @@ function layout(items,wide,h,k,chosen,W0){
   const live=items.filter(i=>i.p.length>1&&(i.m.type==='line'||i.m.type==='route'));
   for(const {m,p,d} of live){if(m.type!=='route')put(fmt(dist(d)),mid(p[0],p[1]),along(p[0],p[1],m),null,true);
     else{const e=p.at(-1),f=m.width*k/2;put((p.length>2?'Total ':'')+fmt(dist(d)),e,w=>[1,2.2].flatMap(n=>[[1,-1],[1,1],[-1,-1],[-1,1]].map(([a,b])=>[e.x+a*(w/2+12+f),e.y+b*(h/2+10+f)*n])),m.color,true)}}
-  for(const {m,p,d} of live)if(m.type==='route'&&p.length>2)for(let i=1;i<p.length;i++){const t=fmt(dist([d[i-1],d[i]]));
-    if(Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y)>wide(t)*.8)put(t,mid(p[i-1],p[i]),along(p[i-1],p[i],m),null,false)}
+  // legs, shortest first as they have the least room. A label must be nearer to its own leg than to any other (else no label), and keeps off the other legs when it can
+  const off=(q,a,b)=>{const x=b.x-a.x,y=b.y-a.y,k=Math.max(0,Math.min(1,((q.x-a.x)*x+(q.y-a.y)*y)/(x*x+y*y||1)));return Math.hypot(q.x-a.x-k*x,q.y-a.y-k*y)};
+  for(const {m,p,d} of live)if(m.type==='route'&&p.length>2){const L=i=>Math.hypot(p[i].x-p[i-1].x,p[i].y-p[i-1].y),legs=p.map((_,i)=>i).slice(1);
+    const over=(b,i)=>{for(let k=0;k<=24;k++){const x=p[i-1].x+(p[i].x-p[i-1].x)*k/24,y=p[i-1].y+(p[i].y-p[i-1].y)*k/24;if(x>b.x-1&&x<b.x+b.w+1&&y>b.y-1&&y<b.y+h+1)return true}return false};
+    for(const i of [...legs].sort((a,b)=>L(a)-L(b))){const t=fmt(dist([d[i-1],d[i]]));if(L(i)<wide(t)*.25)continue;
+      const q0=mid(p[i-1],p[i]);put(t,q0,along(p[i-1],p[i],m,true),null,false,b=>{const q={x:b.x+b.w/2,y:b.y+h/2},own=off(q,p[i-1],p[i]);return legs.some(k=>k!==i&&off(q,p[k-1],p[k])<own+3)?0:legs.some(k=>k!==i&&over(b,k))?0:2})
+      ||(()=>{const w=wide(t),b=put(t,q0,()=>[1,1.5,2.1,2.8].flatMap(n=>[[1,-1],[-1,1],[1,1],[-1,-1],[0,-1.3],[0,1.3],[1.5,0],[-1.5,0]].map(([x,y])=>[q0.x+x*n*(w/2+10),q0.y+y*n*(h+12)])),null,false,b=>legs.some(k=>over(b,k))?0:2);if(b)b.lead=q0})()}}   // no room beside it: clear space, with a leader line
   return out}
 function loupe(){                                    // magnified view of what is under the finger
   const R=62,k=2.2,w=c.width/dpr,x=Math.min(w-R-6,Math.max(R+6,tip.x)),y=tip.y>2*R+50?tip.y-R-46:tip.y+R+46;
@@ -399,6 +408,7 @@ async function buildPdf(){
     ops.push(gs(m.opacity??1),L.setStrokingColor(rgb(m.color)),L.setLineWidth(m.width),L.moveTo(p[0].x,p[0].y),...p.slice(1).map(q=>L.lineTo(q.x,q.y)),L.stroke())}
   if(cur.scale){const S=10,h=15;
     for(const b of layout(cur.marks.map(m=>({m,p:ptsOf(m),d:ptsOf(m)})),t=>wideAt(S)(t)+8,h,1,null,0)){
+      if(b.lead)ops.push(gs(1),L.setStrokingColor(rgb('#555555')),L.setLineWidth(.6),L.moveTo(b.x+b.w/2,b.y+h/2),L.lineTo(b.lead.x,b.lead.y),L.stroke());
       ops.push(gs(.9),L.setFillingColor(L.rgb(1,1,1)),L.rectangle(b.x,b.y,b.w,h),L.fill(),gs(1));
       if(b.edge)ops.push(L.setStrokingColor(rgb(b.edge)),L.setLineWidth(1.2),L.rectangle(b.x,b.y,b.w,h),L.stroke());
       await text(b.t,b.x+4,b.y+h-4,S,'#000000')}}
@@ -473,6 +483,9 @@ c.addEventListener('contextmenu',e=>e.preventDefault());
 let tap1=null;
 function twice(p){const m=!start&&!openRoute()&&pickAt(p),ok=m&&(m.type==='line'||m.type==='route'),t=Date.now(),a=tap1;tap1=ok?{t,p,id:m.id}:null;
   if(!ok||!a||a.id!==m.id||t-a.t>450||gap(a.p,p)>30)return false;tap1=null;typeLength(m,p);return true}
+/* a drag that leaves a bend on a straight run takes that bend out, so the run is one leg again; bends that were already there are left alone */
+function straighten(m,i){if(m?.type!=='route')return 0;const was=JSON.parse(cur.undo.at(-1)||'[]').find(k=>k.id===m.id)?.pts,same=was?.length===m.pts.length;let n=0;
+  for(const j of[i+1,i,i-1])if(m.pts.length>2&&inLine(m.pts,j)&&!(same&&inLine(was,j))){m.pts.splice(j,1);n++}return n}
 function typeLength(m,p){if(!cur.scale){msg('Set the scale first, then a length can be typed.');return}
   if(tool!=='edit')setTool('edit');sel=m.id;lock();
   const q=ptsOf(m).map(toScreen),off=(a,b)=>{const x=b.x-a.x,y=b.y-a.y,k=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y||1)));return gap(p,{x:a.x+k*x,y:a.y+k*y})};
@@ -521,11 +534,11 @@ function place(q){
   const m={id:uid(),type:tool==='arrow'?'arrow':'line',x1:start.x,y1:start.y,x2:q.x,y2:q.y,...style()};if(tool==='arrow')m.heads=1;
   if(tool==='cal'){draft={...m,cal:true,color:'#1f8a4c',opacity:1,width:3};start=null;askLength(dist(ptsOf(m)));return}
   snap();cur.marks.push(m);start=null;save();hint()}
-const up=e=>{if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);const d=drag,q=live,w=wait,ok=e.type==='pointerup';wait=drag=live=tip=hit=null;if(!pts.size)roam=false;
+const up=e=>{if(!pts.has(e.pointerId))return;let said='';const p=pts.get(e.pointerId);pts.delete(e.pointerId);const d=drag,q=live,w=wait,ok=e.type==='pointerup';wait=drag=live=tip=hit=null;if(!pts.size)roam=false;
   if(ok&&!pts.size&&(w||d&&!d.moved&&!d.held)&&twice(p)){draw();return}
-  if(d){if(d.moved){if(d.kind!=='none')save()}
+  if(d){if(d.moved){if(d.kind==='pt'&&straighten(selected(),d.i)){vi=-1;said='Bend straightened and taken out. Undo puts it back.'}if(d.kind!=='none')save()}
     else if(ok&&!d.held){const o=sel;if(d.kind==='pt')vi=d.i;else{vi=-1;sel=pickAt(p)?.id??null}if(sel!==o||!sel)lock();hint()}
-    if(free&&selected())unlock();else lock();ui()}
+    if(free&&selected())unlock();else lock();ui();if(said)msg(said)}
   else if(q&&ok){place(q);ui()}
   else if(w&&ok)msg('Press and hold to place it.');
   else if(!pts.size&&free)unlock();
