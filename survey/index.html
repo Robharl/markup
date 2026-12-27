@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 24', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 25', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -178,6 +178,8 @@ function draw(){
     for(const b of layout(all.filter(m=>!m.cal).map(m=>({m,p:shape(m).map(toScreen),d:shape(m)})),t=>g.measureText(t).width+10,20,v.s,chosen,c.width/dpr)){
       g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
   Pts.paint(planMode());
+  g.setTransform(dpr,0,0,dpr,0,0);   // the photo points draw with their own offset
+  if(tip&&tool!=='note')cross(tip);else if(drag?.cross)cross(toScreen(drag.cross));
   if(tip)loupe();
 }
 const ptsOf=m=>m.type==='route'?m.pts:m.type==='rect'?corners(m):m.type==='note'?[{x:m.x,y:m.y}]:[{x:m.x1,y:m.y1},{x:m.x2,y:m.y2}];
@@ -356,7 +358,7 @@ const hint=()=>msg(tool==='edit'&&!planMode()?'':({line:start?'Now the end point
   arrow:start?'Now the arrow head: press and hold, let go to set.':'Arrow tail: press and hold, let go to set.',
   rect:pend?'Press and hold to place the box, let go to set.':start?'Opposite corner: press and hold, drag to size it, let go to set.':'First corner: press and hold, let go to set.',note:'Press and hold where the note goes.',cal:start?'Now the other end of the known dimension.':'Known dimension: press and hold at one end, let go to set.',route:'Press and hold at each bend, let go to set.',
   edit:!selected()?'Tap an item to select it. Drag to pan.':!free?'Selected. Press and hold it to move or change it.'+(selected().type==='line'||selected().type==='route'?' Double tap to type a length.':''):selected().type==='rect'?'Drag a corner to resize, the box to move it, or the yellow dot to turn it.':selected().type==='note'?'Drag the note to move it.':'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.'})[tool]);
-const setTool=t=>{lock();if(t!=='edit')sel=null;if(t==='pan')t='edit';tool=t;start=live=draft=tip=drag=wait=null;roam=false;vi=-1;for(const k of['pan','line','route','edit','rect','arrow','note'])$(k).classList.toggle('on',t===k);if(page){hint();ui();draw()}};
+const setTool=t=>{lock();if(t!=='edit')sel=null;if(t==='pan')t='edit';tool=t;start=live=draft=tip=drag=wait=hit=null;roam=false;vi=-1;for(const k of['pan','line','route','edit','rect','arrow','note'])$(k).classList.toggle('on',t===k);if(page){hint();ui();draw()}};
 $('pan').onclick=()=>setTool('pan');$('line').onclick=()=>{endRoute();setTool('line')};$('route').onclick=()=>setTool('route');
 $('edit').onclick=()=>{endRoute();setTool('edit')};$('fit').onclick=()=>page&&fit();
 $('arrow').onclick=()=>{endRoute();setTool('arrow')};$('note').onclick=()=>{endRoute();setTool('note')};
@@ -435,13 +437,33 @@ function grab(p){                                    // what an edit touch lande
   if(free&&m.type==='route')for(let i=1;i<q.length;i++){const a=mid(q[i-1],q[i]);if(gap(q[i-1],q[i])>70&&gap(a,p)<24)return{kind:'mid',i,from:p,off:{x:a.x-p.x,y:a.y-p.y}}}
   return{kind:near(m,p)<18?'body':'none',from:p}}
 /* square to the sheet: a new line or route leg, or a dragged end, runs exactly along or across the PDF; a bend between two legs is pulled in line with its neighbours */
-let ortho=true;try{ortho=localStorage.sv_ortho!=='0'}catch{}
-const square=(a,q)=>Math.abs(q.x-a.x)>=Math.abs(q.y-a.y)?{x:q.x,y:a.y}:{x:a.x,y:q.y};
-function snapNew(q){if(!ortho)return q;const o=tool==='route'&&openRoute(),a=tool==='line'?start:o?o.pts.at(-1):null;return a?square(a,q):q}
-function snapEnd(m,i,q){if(!ortho||(m.type!=='line'&&m.type!=='route'))return q;const P=ptsOf(m),n=[P[i-1],P[i+1]].filter(Boolean);
-  if(n.length===1)return square(n[0],q);const near1=(k,x)=>n.map(z=>z[k]).filter(z=>Math.abs(z-x)*v.s<16).sort((a,b)=>Math.abs(a-x)-Math.abs(b-x))[0]??x;return{x:near1('x',q.x),y:near1('y',q.y)}}
-const orthoUI=()=>{$('ortho').classList.toggle('on',ortho);$('ortho').textContent=ortho?'Snap 90°':'Snap off'};orthoUI();
-$('ortho').onclick=()=>{ortho=!ortho;try{localStorage.sv_ortho=ortho?'1':'0'}catch{}orthoUI();msg(ortho?'Snap on: lines and routes run square to the plan.':'Snap off: lines and routes can run at any angle.')};
+let snapMode=2;try{snapMode=+(localStorage.sv_snap??(localStorage.sv_ortho==='0'?0:2))}catch{}   // 2 square and to other lines, 1 to other lines only, 0 off
+let hit=null;                                        // what the moving point has caught: {on} touching a line or an end, otherwise level with one; at = the ends it is level with
+const square=(a,q)=>Math.abs(q.x-a.x)>=Math.abs(q.y-a.y)?{x:q.x,y:a.y}:{x:a.x,y:q.y},REACH=14;
+function others(m,i){const P=[],S=[],add=(p,no)=>p.forEach((q,j)=>{if(no?.(j))return;P.push(q);if(j&&!no?.(j-1))S.push([p[j-1],q])});
+  for(const k of cur.marks)if(k!==m&&k.type!=='note')add(k.type==='rect'?[...corners(k),corners(k)[0]]:ptsOf(k));
+  if(m?.type==='route'&&i!=null)add(m.pts,j=>Math.abs(j-i)<2);return{P,S}}
+function onSeg([a,b],q){const x=b.x-a.x,y=b.y-a.y,k=Math.max(0,Math.min(1,((q.x-a.x)*x+(q.y-a.y)*y)/(x*x+y*y||1)));return{x:a.x+k*x,y:a.y+k*y}}
+const touches=(T,q)=>T.S.some(s=>gap(onSeg(s,q),q)<.02)||T.P.some(p=>gap(p,q)<.02);
+function stick(q,T,k){const R=REACH/v.s,best=(l,f)=>l.map(z=>[f(z),z]).filter(z=>z[0]<R).sort((a,b)=>a[0]-b[0])[0]?.[1];   // k: the one direction the point may slide in when it is held square
+  if(k){const o=k==='x'?'y':'x',cut=T.S.filter(([a,b])=>a[o]!==b[o]&&(q[o]-a[o])*(q[o]-b[o])<=0).map(([a,b])=>a[k]+(b[k]-a[k])*(q[o]-a[o])/(b[o]-a[o])),d=z=>Math.abs(z-q[k]);
+    const c=best([...cut,...T.P.filter(p=>Math.abs(p[o]-q[o])<.02).map(p=>p[k])],d);if(c!=null){hit={on:true};return{...q,[k]:c}}
+    const l=best(T.P,p=>d(p[k]));if(l){hit={at:[l]};return{...q,[k]:l[k]}}return q}
+  const e=best(T.P,p=>gap(p,q))||best(T.S.map(s=>onSeg(s,q)),p=>gap(p,q));if(e){hit={on:true};return{x:e.x,y:e.y}}
+  const ax=best(T.P,p=>Math.abs(p.x-q.x)*1.6),ay=best(T.P,p=>Math.abs(p.y-q.y)*1.6);if(ax||ay)hit={at:[ax,ay].filter(Boolean)};return{x:ax?ax.x:q.x,y:ay?ay.y:q.y}}
+const slide=(a,q)=>Math.abs(q.x-a.x)>=Math.abs(q.y-a.y)?'x':'y';
+function snapNew(q){hit=null;if(!snapMode||(tool!=='line'&&tool!=='route'))return q;const o=tool==='route'&&openRoute(),a=tool==='line'?start:o?o.pts.at(-1):null,T=others(o||null,o?o.pts.length:null);
+  return a&&snapMode===2?stick(square(a,q),T,slide(a,q)):stick(q,T)}
+function snapEnd(m,i,q){hit=null;if(!snapMode||(m.type!=='line'&&m.type!=='route'))return q;const P=ptsOf(m),n=[P[i-1],P[i+1]].filter(Boolean),T=others(m,i);
+  if(snapMode===1)return stick(q,T);if(n.length===1)return stick(square(n[0],q),T,slide(n[0],q));
+  const near1=(k,x)=>n.map(z=>z[k]).filter(z=>Math.abs(z-x)*v.s<16).sort((a,b)=>Math.abs(a-x)-Math.abs(b-x))[0],x=near1('x',q.x),y=near1('y',q.y),z={x:x??q.x,y:y??q.y};
+  return x!=null&&y!=null?z:x!=null?stick(z,T,'y'):y!=null?stick(z,T,'x'):stick(z,T)}
+function snapAll(m,M){hit=null;if(!snapMode||(m.type!=='line'&&m.type!=='route'))return M;const T=others(m),R=REACH*.7/v.s,by=k=>{let b=0,g=R;for(const q of M)for(const t of T.P){const d=t[k]-q[k];if(Math.abs(d)<g){g=Math.abs(d);b=d}}return g<R?b:null},dx=by('x'),dy=by('y');
+  const N=M.map(q=>({x:q.x+(dx||0),y:q.y+(dy||0)})),c=N.findIndex(q=>touches(T,q));if(c>=0)hit={on:true,i:c};else if(dx!=null||dy!=null)hit={at:T.P.filter(t=>N.some(q=>(dx!=null&&Math.abs(t.x-q.x)<.02)||(dy!=null&&Math.abs(t.y-q.y)<.02)))};return N}
+function cross(p){const w=c.width/dpr,h=c.height/dpr,col=hit?.on?'#00a651':'#0066ff',x=Math.round(p.x)+.5,y=Math.round(p.y)+.5;g.strokeStyle=col;g.lineWidth=1;g.beginPath();g.moveTo(0,y);g.lineTo(w,y);g.moveTo(x,0);g.lineTo(x,h);g.stroke();
+  g.lineWidth=2.5;if(hit?.on)g.strokeRect(p.x-8,p.y-8,16,16);for(const t of hit?.at||[]){const s=toScreen(t);g.beginPath();g.arc(s.x,s.y,7,0,7);g.stroke()}}
+const orthoUI=()=>{$('ortho').classList.toggle('on',snapMode>0);$('ortho').textContent=['Snap off','Snap ends','Snap 90°'][snapMode]};orthoUI();
+$('ortho').onclick=()=>{snapMode=(snapMode+2)%3;try{localStorage.sv_snap=snapMode}catch{}orthoUI();msg(['Snap off: lines and routes go exactly where you put them.','Snap ends: any angle, but catches other lines and their ends.','Snap 90°: square to the plan, and catches other lines and their ends.'][snapMode])};
 /* nothing on the plan is added or changed by a quick touch: HOLD ms first. A changed item stays unlocked STAY ms after the finger lifts */
 const HOLD=400,STAY=2000,SLIP=10;let wait=null,roam=false,freeT=0;
 const lock=()=>{clearTimeout(freeT);free=false};
@@ -467,12 +489,14 @@ function pull(p,o){const m=selected();
     if(drag.kind==='mid'){m.pts.splice(drag.i,0,{x:0,y:0});drag.kind='pt'}}
   if(drag.kind==='pt'){vi=drag.i;tip={x:p.x+drag.off.x,y:p.y+drag.off.y};const q=snapEnd(m,vi,toPage(tip));if(m.type==='line'||m.type==='route')tip=toScreen(q);setPt(m,vi,q);if(m.type==='rect')boxDims(m)}
   else if(drag.kind==='rot'){const q=toPage(p);let a=Math.round(Math.atan2(q.y-m.y,q.x-m.x)*180/Math.PI);const n=Math.round(a/90)*90;if(Math.abs(a-n)<4)a=n;m.a=a*Math.PI/180;msg('Angle '+(((-a%360)+360)%360)+'\u00b0')}
-  else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;if(m.type==='rect'){m.x+=dx;m.y+=dy}else ptsOf(m).map(q=>({x:q.x+dx,y:q.y+dy})).forEach((q,i)=>setPt(m,i,q))}
+  else if(drag.kind==='body'){vi=-1;const dx=(p.x-o.x)/v.s,dy=(p.y-o.y)/v.s;if(m.type==='rect'){m.x+=dx;m.y+=dy}else{
+      if(!drag.orig){drag.orig=ptsOf(m).map(q=>({...q}));const s=drag.orig.map(toScreen);drag.ref=s.reduce((b,q,i)=>gap(q,drag.from)<gap(s[b],drag.from)?i:b,0);drag.at=toPage(drag.from)}
+      const f=toPage(p),N=snapAll(m,drag.orig.map(q=>({x:q.x+f.x-drag.at.x,y:q.y+f.y-drag.at.y})));N.forEach((q,i)=>setPt(m,i,q));if(m.type!=='note')drag.cross=N[hit?.i??drag.ref]}}
   else{v.x+=p.x-o.x;v.y+=p.y-o.y}}
 c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;
   if(e.isPrimary&&pts.size){if(drag?.moved&&drag.kind!=='none')save();pts.clear();wait=drag=live=tip=null;roam=false}   // first finger down: any other touch still listed was lifted without the page being told
   c.setPointerCapture(e.pointerId);const p=at(e);pts.set(e.pointerId,p);
-  if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}wait=live=tip=drag=null;roam=false;clearTimeout(freeT);ui()}
+  if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}wait=live=tip=drag=hit=null;roam=false;clearTimeout(freeT);ui()}
   else if(tool==='edit'){clearTimeout(freeT);drag=grab(p);
     if(!free||drag.kind==='none'){const d=drag;d.wait=true;if(d.kind==='none')d.pick=pickAt(p)?.id;
       if(d.pick||d.kind!=='none')setTimeout(()=>{if(drag!==d||!d.wait)return;const p=pts.get(e.pointerId);if(d.pick){sel=d.pick;vi=-1}free=true;const g=grab(p);
@@ -497,7 +521,7 @@ function place(q){
   const m={id:uid(),type:tool==='arrow'?'arrow':'line',x1:start.x,y1:start.y,x2:q.x,y2:q.y,...style()};if(tool==='arrow')m.heads=1;
   if(tool==='cal'){draft={...m,cal:true,color:'#1f8a4c',opacity:1,width:3};start=null;askLength(dist(ptsOf(m)));return}
   snap();cur.marks.push(m);start=null;save();hint()}
-const up=e=>{if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);const d=drag,q=live,w=wait,ok=e.type==='pointerup';wait=drag=live=tip=null;if(!pts.size)roam=false;
+const up=e=>{if(!pts.has(e.pointerId))return;const p=pts.get(e.pointerId);pts.delete(e.pointerId);const d=drag,q=live,w=wait,ok=e.type==='pointerup';wait=drag=live=tip=hit=null;if(!pts.size)roam=false;
   if(ok&&!pts.size&&(w||d&&!d.moved&&!d.held)&&twice(p)){draw();return}
   if(d){if(d.moved){if(d.kind!=='none')save()}
     else if(ok&&!d.held){const o=sel;if(d.kind==='pt')vi=d.i;else{vi=-1;sel=pickAt(p)?.id??null}if(sel!==o||!sel)lock();hint()}
