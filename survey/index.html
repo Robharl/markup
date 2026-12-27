@@ -135,7 +135,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 30', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 31', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -385,10 +385,13 @@ function newProject(){const t=el('input',{placeholder:'Project name'});
 $('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const nm=newName;closeDlg();if(swapping){swapping=false;return swapPlan(await f.arrayBuffer())}msg('Saving plan to this phone…');
   try{const id=String(Date.now());await put('pdf',{id,name:nm,data:await f.arrayBuffer()});navigator.storage?.persist?.();await openDoc(id)}
   catch(x){msg('Could not save drawing: '+x)}};
+const EDIT={rect:['Press and hold until white dots show, then let go. Drag the middle to move it, or a corner to resize it. Or double tap to type its size.','Drag the middle to move it, a white corner to resize it, or the yellow dot to turn it.'],
+  route:['Press and hold until white dots show, then let go. Drag a dot to change it, or a leg to move it all. Or double tap a leg to type its length.','Drag a white dot to move that bend, a yellow dot to add a bend, or a leg to move it all.'],
+  note:['Press and hold until a white dot shows, then let go. Drag the note to move it.','Drag the note to move it.']};
 const hint=()=>msg(tool==='edit'&&!planMode()?'':({line:start?'Now the end point: press and hold, let go to set.':'Start point: press and hold, let go to set.',
   arrow:start?'Now the arrow head: press and hold, let go to set.':'Arrow tail: press and hold, let go to set.',
   rect:pend?'Press and hold to place the box, let go to set.':start?'Opposite corner: press and hold, drag to size it, let go to set.':'First corner: press and hold, let go to set.',note:'Press and hold where the note goes.',cal:start?'Now the other end of the known dimension.':'Known dimension: press and hold at one end, let go to set.',route:'Press and hold at each bend, let go to set.',
-  edit:!selected()?'Tap an item to select it. Drag to pan.':!free?'Selected. Press and hold it to move or change it.'+(selected().type==='line'||selected().type==='route'?' Double tap to type a length.':selected().type==='rect'?' Double tap to type its size.':''):selected().type==='rect'?'Drag a corner to resize, the box to move it, or the yellow dot to turn it.':selected().type==='note'?'Drag the note to move it.':'Drag a white dot to move it'+(selected().type==='route'?', a yellow dot to add a bend':'')+', or the line to move it all.'})[tool]);
+  edit:!selected()?'Tap an item to select it. Drag to pan.':drag?.kind==='ready'?'White dots showing. Now let go.':EDIT[selected().type]?.[free?1:0]||(free?'Drag the middle to move it, or a white dot to change that end.':'Press and hold until white dots show, then let go. Drag the middle to move it, or a dot to change that end.'+(selected().type==='line'?' Or double tap to type a length.':''))})[tool]);
 const setTool=t=>{lock();if(t!=='edit')sel=null;if(t==='pan')t='edit';tool=t;start=live=draft=tip=drag=wait=hit=null;roam=false;vi=-1;for(const k of['pan','line','route','edit','rect','arrow','note'])$(k).classList.toggle('on',t===k);if(page){hint();ui();draw()}};
 $('pan').onclick=()=>setTool('pan');$('line').onclick=()=>{endRoute();setTool('line')};$('route').onclick=()=>setTool('route');
 $('edit').onclick=()=>{endRoute();setTool('edit')};$('fit').onclick=()=>page&&fit();
@@ -464,6 +467,9 @@ const pickAt=p=>cur.marks.map(m=>[near(m,p),m]).filter(x=>x[0]<28).reverse().sor
 function grab(p){                                    // what an edit touch landed on: a point, a mid-leg handle, the item itself, or nothing
   const m=selected();if(!m)return{kind:'none',from:p};const q=ptsOf(m).map(toScreen);
   if(free&&m.type==='rect'&&gap(toScreen(spin(m)),p)<28)return{kind:'rot',from:p};
+  // the middle of a box or line always moves it, however small it is: the ends keep the outer part only
+  if(m.type!=='note'&&m.type!=='route'){const[A,B,S]=m.type!=='rect'?[q[0],q[1],0]:gap(q[0],q[1])>=gap(q[1],q[2])?[mid(q[0],q[3]),mid(q[1],q[2]),gap(q[1],q[2])]:[mid(q[0],q[1]),mid(q[3],q[2]),gap(q[0],q[1])],L=gap(A,B),o=mid(A,B),ux=(B.x-A.x)/(L||1),uy=(B.y-A.y)/(L||1),x=p.x-o.x,y=p.y-o.y;
+    if(Math.abs(x*ux+y*uy)<(L<60?L/4:Math.max(L/2-28,L/4))&&Math.abs(y*ux-x*uy)<S/2+12)return{kind:'body',from:p}}
   let b=-1;if(m.type!=='note')q.forEach((a,i)=>{if(gap(a,p)<28&&(b<0||gap(a,p)<gap(q[b],p)))b=i});
   if(b>=0)return{kind:'pt',i:b,from:p,off:{x:q[b].x-p.x,y:q[b].y-p.y}};
   if(free&&m.type==='route')for(let i=1;i<q.length;i++){const a=mid(q[i-1],q[i]);if(gap(q[i-1],q[i])>70&&gap(a,p)<24)return{kind:'mid',i,from:p,off:{x:a.x-p.x,y:a.y-p.y}}}
@@ -497,7 +503,7 @@ function cross(p){const w=c.width/dpr,h=c.height/dpr,col=hit?.on?'#00a651':'#006
 const orthoUI=()=>{$('ortho').classList.toggle('on',snapMode>0);$('ortho').textContent=['Snap off','Snap ends','Snap 90°'][snapMode]};orthoUI();
 $('ortho').onclick=()=>{snapMode=(snapMode+2)%3;try{localStorage.sv_snap=snapMode}catch{}orthoUI();msg(['Snap off: lines and routes go exactly where you put them.','Snap ends: any angle, but catches other lines and their ends.','Snap 90°: square to the plan, and catches other lines and their ends.'][snapMode])};
 /* nothing on the plan is added or changed by a quick touch: HOLD ms first. A changed item stays unlocked STAY ms after the finger lifts */
-const HOLD=400,STAY=2000,SLIP=10;let wait=null,roam=false,freeT=0;
+const HOLD=400,STAY=5000,SLIP=10;let wait=null,roam=false,freeT=0;
 const lock=()=>{clearTimeout(freeT);free=false};
 const unlock=()=>{free=true;clearTimeout(freeT);freeT=setTimeout(()=>{free=false;if(planMode())hint();draw()},STAY)};
 c.addEventListener('contextmenu',e=>e.preventDefault());
@@ -555,7 +561,7 @@ function typeLength(m,p){if(!cur.scale){msg('Set the scale first, then a length 
   t.onkeydown=e=>{if(e.key==='Enter')set()};
   dialog(el('p',{textContent:(m.type==='route'?'Length of this leg':'Length of this line')+', in metres. The end with the yellow dot moves'+(m.type==='route'?', with everything beyond it.':'.')}),row(t,el('button',{textContent:'Set',className:'go',onclick:set})),
     row(el('button',{textContent:'Move the other end',onclick:()=>{fwd=!fwd;show()}}),el('button',{textContent:'Cancel',onclick:()=>{vi=-1;closeDlg();ui();draw()}})));show();t.focus();t.select()}
-function pull(p,o){const m=selected();
+function pull(p,o){const m=selected();if(drag.kind==='ready')return;   // the press that brings up the white dots changes nothing
   if(drag.wait){if(gap(p,drag.from)<=SLIP)return;drag={kind:'none',from:drag.from,moved:true};o=drag.from}
   if(!drag.moved){if(gap(p,drag.from)<(drag.kind==='none'?12:5))return;drag.moved=true;if(drag.kind!=='none')snap();o=drag.from;
     if(drag.kind==='mid'){m.pts.splice(drag.i,0,{x:0,y:0});drag.kind='pt'}}
@@ -571,8 +577,7 @@ c.onpointerdown=e=>{if(!page||$('dlg').classList.contains('show'))return;
   if(pts.size>1){if(drag?.moved&&drag.kind!=='none'){cur.marks=JSON.parse(cur.undo.pop());vi=-1}wait=live=tip=drag=hit=null;roam=false;clearTimeout(freeT);ui()}
   else if(tool==='edit'){clearTimeout(freeT);drag=grab(p);
     if(!free||drag.kind==='none'){const d=drag;d.wait=true;if(d.kind==='none')d.pick=pickAt(p)?.id;
-      if(d.pick||d.kind!=='none')setTimeout(()=>{if(drag!==d||!d.wait)return;const p=pts.get(e.pointerId);if(d.pick){sel=d.pick;vi=-1}free=true;const g=grab(p);
-        drag={...g,kind:g.kind==='none'?'body':g.kind,held:true};hint();ui();draw()},HOLD)}}
+      if(d.pick||d.kind!=='none')setTimeout(()=>{if(drag!==d||!d.wait)return;const p=pts.get(e.pointerId);if(d.pick){sel=d.pick;vi=-1}free=true;drag={kind:'ready',from:p,held:true};hint();ui();draw()},HOLD)}}
   else{const w=wait={from:p};setTimeout(()=>{if(wait!==w)return;wait=null;tip=pts.get(e.pointerId);live=snapNew(toPage(tip));tip=toScreen(live);draw()},HOLD)}
   draw()};
 c.onpointermove=e=>{const o=pts.get(e.pointerId);if(!o)return;const p=at(e);
@@ -597,7 +602,7 @@ const up=e=>{if(!pts.has(e.pointerId))return;let said='';const p=pts.get(e.point
   if(ok&&!pts.size&&(w||d&&!d.moved&&!d.held)&&twice(p)){draw();return}
   if(d){if(d.moved){if(d.kind==='pt'&&straighten(selected(),d.i)){vi=-1;said='Bend straightened and taken out. Undo puts it back.'}if(d.kind!=='none')save()}
     else if(ok&&!d.held){const o=sel;if(d.kind==='pt')vi=d.i;else{vi=-1;sel=pickAt(p)?.id??null}if(sel!==o||!sel)lock();hint()}
-    if(free&&selected())unlock();else lock();ui();if(said)msg(said)}
+    if(free&&selected())unlock();else lock();if(d.kind==='ready')hint();ui();if(said)msg(said)}
   else if(q&&ok){place(q);ui()}
   else if(w&&ok)msg('Press and hold to place it.');
   else if(!pts.size&&free)unlock();
