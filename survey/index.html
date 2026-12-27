@@ -135,10 +135,22 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 28', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 29', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
+/* faults must never be silent: put them on the screen */
+const fault=e=>{const t=String(e?.message||e||'');if(t&&!/ResizeObserver/.test(t))msg('Fault: '+t.slice(0,160))};
+addEventListener('error',e=>fault(e.error||e.message));addEventListener('unhandledrejection',e=>fault(e.reason));
+/* an iPhone sometimes sees the finger on a button but never sends the click: if none has come half a second after the finger lifts, press the button here, and ignore a click that comes late */
+let press=null,late=null;
+document.addEventListener('pointerdown',e=>{const b=e.target.closest?.('button');press=b&&e.isPrimary?{b,x:e.clientX,y:e.clientY,t:Date.now()}:null},true);
+document.addEventListener('pointerup',e=>{const q=press;press=null;if(!q||q.b.disabled||e.pointerType==='mouse'||Date.now()-q.t>900||Math.hypot(e.clientX-q.x,e.clientY-q.y)>14)return;
+  clearTimeout(q.b._w);q.b._w=setTimeout(()=>{q.b._w=0;if(!q.b.isConnected||!q.b.offsetParent&&getComputedStyle(q.b).position!=='fixed')return;late={b:q.b,t:Date.now()};q.b.click()},500)},true);
+document.addEventListener('click',e=>{const b=e.target.closest?.('button');if(!b)return;clearTimeout(b._w);b._w=0;if(e.isTrusted&&late?.b===b&&Date.now()-late.t<900){late=null;e.stopImmediatePropagation();e.preventDefault()}},true);
+/* closing the keyboard can leave the page shifted under the finger, so that taps land beside the buttons: put it back */
+const settle=()=>setTimeout(()=>{if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName))return;scrollTo(0,0);for(const e of[document.documentElement,document.body,$('stage')])if(e.scrollTop||e.scrollLeft)e.scrollTop=e.scrollLeft=0},80);
+addEventListener('focusout',settle);window.visualViewport?.addEventListener('resize',settle);
 /* storage: PDFs and markups in separate stores, so saving a line never rewrites the PDF */
 const openDb=()=>new Promise((ok,no)=>{const r=indexedDB.open('survey',2);
   r.onupgradeneeded=()=>{for(const s of['pdf','marks','photo','blob'])if(!r.result.objectStoreNames.contains(s))r.result.createObjectStore(s,{keyPath:'id'})};r.onblocked=()=>msg('Close the other open copy of this app first.');
@@ -300,7 +312,7 @@ for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;              
   b.onpointerup=b.onpointercancel=end;b.oncontextmenu=e=>e.preventDefault()}
 $('style').onclick=()=>{if($('sty').classList.toggle('show'))styleUI()};$('stx').onclick=()=>$('sty').classList.remove('show');
 const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();ui();draw()};
-const closeDlg=()=>{$('dlg').classList.remove('show');draft=start=null;draw()};
+const closeDlg=()=>{document.activeElement?.blur?.();settle();$('dlg').classList.remove('show');draft=start=null;draw()};
 const el=(t,o={},...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
 const row=(...k)=>el('div',{className:'row'},...k);
 const num=ph=>el('input',{inputMode:'decimal',placeholder:ph});
