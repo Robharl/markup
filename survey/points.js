@@ -247,7 +247,7 @@ let openedAt=0;
 function openSheet(id){listOff();clearTimeout(heldT);held=null;openedAt=Date.now();
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
- $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();fillDim();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
+ $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();fillDim();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;growAll();
 }
 function closeSheet(){clearTimeout(tt);try{$("vid").pause()}catch(e){}const p=pins.get(openId);if(p&&p._dirty){p._dirty=false;persist(p)}openId=null;$('sheet').style.display='none';$('ph').classList.remove('big');draw()}
 let tt=0;
@@ -306,14 +306,15 @@ $('file').addEventListener('change',async e=>{
 });
 // ---------- dim photos: photos of a measurement (iPhone Measure), kept in a group behind the one view they belong to ----------
 const later=p=>{p._dirty=true;clearTimeout(tt);tt=setTimeout(()=>{p._dirty=false;persist(p)},700)};
+const grow=t=>{t.style.height='auto';if(t.scrollHeight)t.style.height=t.scrollHeight+2+'px'},growAll=()=>{for(const t of $('dpl').querySelectorAll('textarea'))grow(t)};   // a box is as tall as its text, so all of it can be seen and edited
 function fillDim(){const p=pins.get(openId),L=$('dpl');if(!p)return;const a=p.mp||[];$('bDimP').textContent=a.length?'Add more dim photos':'Add dim photos';
  $('dph').textContent=a.length?a.length+' dim photo'+(a.length>1?'s':'')+' for this view':'';
- L.replaceChildren(...a.map(m=>{const r=document.createElement('div'),im=new Image(),box=document.createElement('div'),h=document.createElement('b'),t=document.createElement('input'),v=document.createElement('input'),x=document.createElement('button');r.className='dpr';r.dataset.id=m.id;
+ L.replaceChildren(...a.map(m=>{const r=document.createElement('div'),im=new Image(),box=document.createElement('div'),h=document.createElement('b'),t=document.createElement('textarea'),v=document.createElement('textarea'),x=document.createElement('button');r.className='dpr';r.dataset.id=m.id;
   im.loading='lazy';im.alt='Dim photo M'+m.n;if(m.local)im.src=m.local;im.onclick=()=>r.classList.toggle('big');h.textContent='M'+m.n;
-  t.value=m.t||'';t.placeholder='What is measured';t.setAttribute('list','dimwhat');t.className='what';v.value=m.v||'';v.placeholder='Reading, m (optional)';v.inputMode='decimal';v.className='val';
-  t.oninput=()=>{m.t=t.value;later(p)};v.oninput=()=>{m.v=v.value;later(p)};t.readOnly=v.readOnly=!!S.readonly;
+  t.value=m.t||'';t.placeholder='What is measured';t.rows=v.rows=1;v.setAttribute('autocorrect','off');v.spellcheck=false;t.className='what';v.value=m.v||'';v.placeholder='Readings (optional)';v.className='val';
+  t.oninput=()=>{m.t=t.value;grow(t);later(p)};v.oninput=()=>{m.v=v.value.replace(/(\d),(?=\d)/g,'$1.');grow(v);later(p)};v.onblur=()=>{v.value=m.v||''};t.readOnly=v.readOnly=!!S.readonly;
   x.textContent='Remove';x.className='danger';let arm=0;x.onclick=()=>{if(!arm){x.textContent='Sure? Tap again';arm=setTimeout(()=>{arm=0;x.textContent='Remove'},3000);return}clearTimeout(arm);dropQueued(p.id+'|'+m.id);p.mp=p.mp.filter(q=>q!==m);persist(p);fillDim()};
-  const top=document.createElement('div');top.className='dpt';top.append(h,t);const low=document.createElement('div');low.className='dpt';low.append(v);if(!S.readonly)low.append(x);box.append(top,low);r.append(im,box);return r}))}
+  const top=document.createElement('div');top.className='dpt';top.append(h,t);const low=document.createElement('div');low.className='dpt';low.append(v);if(!S.readonly)low.append(x);box.append(top,low);r.append(im,box);return r}));growAll()}
 $('dfile').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';const p=pins.get(openId);if(!fs.length||!p)return;const tell=t=>{if(openId===p.id)$('dph').textContent=t};let ok=0;
  for(const f of fs){tell('Saving dim photo '+(ok+1)+' of '+fs.length+'...');
   try{const blob=await shrink(f,1600),id='m'+uid(),k=p.id+'|'+id;await idbPut(k,blob);await idbPut(k,f,true);if(pins.get(p.id)!==p){dropQueued(k);return}
