@@ -91,6 +91,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 #list .prj{margin:0 0 10px;border-radius:10px;background:#262f3e;overflow:hidden}#list .tr{display:flex;gap:6px;align-items:stretch}#list .tr button{margin:0}#list .tr .go1{flex:1;width:auto;min-width:0;background:none}#list .tr .ed{flex:0 0 64px;width:64px;padding:0;text-align:center;background:none;color:#9fc0ff;font-size:15px}
 #list .kids{border-left:2px solid #4a566b;margin:0 6px 8px 22px}#list .kids .go1{font-size:16px}#list .kids .now{background:#2f5fa8;border-radius:8px}#list small{display:block;color:#aeb8c6;font-size:13px}#list .kids .add{width:auto;background:none;color:#9fc0ff;margin:0}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 #sheet .dpr{display:flex;gap:10px;align-items:flex-start;border-top:1px solid #ddd;padding:8px 0}#sheet .dpr img{width:84px;height:112px;object-fit:cover;background:#eee;border-radius:6px;flex:none}#sheet .dpr>div{flex:1;min-width:0}#sheet .dpt{display:flex;gap:8px;align-items:flex-start;margin-bottom:8px}#sheet .dpt b{flex:0 0 34px;padding-top:9px}#sheet .dpt textarea{height:auto;min-height:0;resize:none;overflow:hidden;line-height:1.3;font-family:Arial,sans-serif;-webkit-user-select:text;user-select:text;flex:1;min-width:0;width:auto;font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}#sheet .dpr.big{flex-wrap:wrap}#sheet .dpr.big img{width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000}#sheet .dpr.big>div{flex:1 0 100%}
+#pl .qrow{flex-wrap:wrap}#pl .qrow select{font-size:16px;padding:7px 4px;border:1px solid #888;border-radius:6px;background:#fff;color:#222;flex:none}#pl .qrow input{min-width:0;width:auto}#pl .qrow .qs{flex:1 1 70px}#pl .qrow .qn{flex:1 1 110px}#pl .qrow .num{color:#000}#pl .qout{flex:1 0 100%;font-size:14px;color:#222}
 </style></head><body>
 <header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="pln"></div><div id="off">Not saved offline yet</div><div id="cp"></div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
@@ -110,7 +111,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 <input id="pick" type="file" accept="application/pdf,.pdf" hidden>
 <div id="sab"></div>
 <textarea id="cpy" readonly></textarea>
-<div id="pe"><div id="pbar"><button id="peDone">Done</button><button id="peLine" class="on">Add line</button><button id="peNote">Add note</button><button id="pePan">Pan</button><button id="peUndo">Undo</button><button id="peFit">Fit</button><button id="peShD" class="on">Dims</button><button id="peShN" class="on">Notes</button><span id="peMsg" style="font-size:13px;color:#555"></span></div><div id="pcw"><canvas id="pc"></canvas></div><div id="pl"></div></div>
+<div id="pe"><div id="pbar"><button id="peDone">Done</button><button id="peLine" class="on">Add line</button><button id="peNote">Add note</button><button id="peQuad">Quadltrl</button><button id="pePan">Pan</button><button id="peUndo">Undo</button><button id="peFit">Fit</button><button id="peShD" class="on">Dims</button><button id="peShN" class="on">Notes</button><span id="peMsg" style="font-size:13px;color:#555"></span></div><div id="pcw"><canvas id="pc"></canvas></div><div id="pl"></div></div>
 <div id="cm"><div id="cbar"><button id="cDone">Done</button><button id="lblDet">Add detail photo</button><input id="cfile" type="file" accept="image/*" multiple><select id="cPar" aria-label="Attach new photo to"></select><button id="cFit">Fit</button><button id="cBox" class="on">Boxes</button><button id="cMv">Move box</button><button id="cAuto">Auto-place</button><span id="cMsg" style="font-size:13px;color:#555"></span></div><div id="cw"><div id="cstage"></div></div><svg id="csvg" xmlns="http://www.w3.org/2000/svg" style="display:none"></svg><div id="cl"></div></div>
 <div id="gbar"><span id="gcount"></span> <button id="gSm">Smaller</button><button id="gBg">Bigger</button><button id="g300">300 mm</button><button id="gArrow">Arrow on/off</button><button id="gMove">Move group</button><button id="gDel" class="danger">Delete</button><button id="gDone">Done</button></div>
 <div id="sheet">
@@ -141,7 +142,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 35', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 36', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -728,7 +729,7 @@ async function saveProject(small){
   const name=saveName().replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Project',when=new Date(),top=name+' '+when.getFullYear()+'-'+num2(when.getMonth()+1)+'-'+num2(when.getDate())+' '+num2(when.getHours())+num2(when.getMinutes())+(small?' small':'');
   const list=[],notes=[name,''],prog=el('p',{textContent:'Packing the project…'}),jpg=c=>new Promise(ok=>c.toBlob(b=>{c.width=0;ok(b)},'image/jpeg',.9));
   const add=async(n,b)=>{if(typeof b==='string')b=new Blob([b]);list.push({name:top+'/'+n,data:b,crc:crc32(new Uint8Array(await b.arrayBuffer()))})};
-  const info=(q,ind)=>[...q.dims.map((d,i)=>ind+'Dimension '+(i+1)+' = '+(d.t||'?')),...q.notes.map((d,i)=>ind+'Note N'+(i+1)+' = '+(d.t||'?'))];
+  const info=(q,ind)=>[...q.dims.map((d,i)=>ind+'Dimension '+(i+1)+' = '+(d.t||'?')),...q.notes.map((d,i)=>ind+'Note N'+(i+1)+' = '+(d.t||'?')),...(q.quads||[]).map((d,i)=>ind+'Quadltrl Q'+(i+1)+' '+d.k+(d.t?' '+d.t:'')+': '+(Pts.quadText(q.quads,i)||'no size'))];
   dialog(prog);
   try{
     const points=Pts.list(),bare=[],mark=sig(),me=cur,same=me.copied?.sig===mark;
@@ -736,7 +737,7 @@ async function saveProject(small){
       const txt=['Point '+p.n+': '+(p.text||''),...info(d,'  '),...(p.lens?['  Lens: '+p.lens]:[]),...(p.exif&&!p.exif.err?['  Camera: '+Pts.exifLine(p.exif)]:[])];
       const photo=async(id,file,q,data,lines,kids)=>{const w=await Pts.working(id),src=small?w&&await smaller(w):await Pts.original(id)||w;if(!w)return;const t=name+'\n'+lines.join('\n');
         const j=await withInfo(src,t,data);if(j)await add('Photos/'+file+'.jpg',j);else{await add('Photos/'+file+(src.type.includes('png')?'.png':src.type.includes('hei')?'.heic':'.bin'),src);await add('Photos/'+file+' copy.jpg',await withInfo(w,t,data)||w)}
-        if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));const mm=small?await smaller(m):m;await add('Marked up/'+file+' marked.jpg',await withInfo(mm,t,data)||mm)}};
+        if(q.dims.length||q.notes.length||q.quads?.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));const mm=small?await smaller(m):m;await add('Marked up/'+file+' marked.jpg',await withInfo(mm,t,data)||mm)}};
       await photo(p.id,no,d,{project:name,point:d},txt,d.kids);
       for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    '),...(k.exif&&!k.exif.err?['    Camera: '+Pts.exifLine(k.exif)]:[])];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
       for(const m of p.mp||[]){const l='  Dim photo M'+m.n+': '+(m.t||'(not named)')+(m.v?' = '+m.v+(/^[\d.]+$/.test(m.v)?' m':''):'');txt.push(l);await photo(p.id+'|'+m.id,no+'-M'+m.n,{dims:[],notes:[]},{project:name,point:p.n,dimPhoto:{n:m.n,what:m.t,reading:m.v}},['Point '+p.n+': '+(p.text||''),l])}
