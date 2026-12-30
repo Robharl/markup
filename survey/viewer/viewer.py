@@ -91,7 +91,7 @@ def info(survey):
     files, clips, seen = [], {}, None
     for p in data['points']:
         no = 'P%02d' % p['n']
-        want = [(p['id'], 'Photos', no), (p['id'] + '|s', 'Videos', no + ' still')] + [(p['id'] + '|' + k['id'], 'Photos', '%s-D%d' % (no, i + 1)) for i, k in enumerate(p.get('kids', []))]
+        want = [(p['id'], 'Photos', no), (p['id'] + '|s', 'Videos', no + ' still')] + [(p['id'] + '|' + k['id'], 'Photos', '%s-D%d' % (no, i + 1)) for i, k in enumerate(p.get('kids', []))] + [(p['id'] + '|' + m['id'], 'Photos', '%s-M%d' % (no, m['n'])) for m in p.get('mp', [])]
         files += [{'id': i, 'path': f} for i, sub, stem in want for f in [pick(sub, stem)] if f]
         kept = pick('Videos', no, ('.mov', '.mp4')); c = p.get('clip')
         if kept or c:

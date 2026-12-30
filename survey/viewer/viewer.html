@@ -60,7 +60,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 #list{z-index:6}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
 
 /* view only: nothing that edits is shown */
-#bar,#gbar,#cpy,#lblPhoto,#bRmPhoto,#lblVid,#bRmVid,#bSm,#bBg,#szl,#bArrow,#bDel,#peLine,#peNote,#pePan,#peUndo,#peMsg,#lblDet,#cPar,#cMv,#cAuto,#up{display:none!important}
+#bar,#gbar,#cpy,#lblPhoto,#bRmPhoto,#lblVid,#bRmVid,#bSm,#bBg,#szl,#bArrow,#bDel,#peLine,#peNote,#pePan,#peUndo,#peMsg,#lblDet,#bDimP,#cPar,#cMv,#cAuto,#up{display:none!important}
 #pl button,#cl .l>button[aria-label],#cl select{display:none}
 #cv{display:block!important;cursor:grab}#sheet{left:auto;right:0;top:0;bottom:0;width:min(520px,42vw);max-height:none;border-top:0;border-left:3px solid #c00000;border-radius:0}
 #ph{max-height:55vh;cursor:zoom-in}#lensSel{pointer-events:none;appearance:none;border:0;background:none;color:#222}#vid{max-height:45vh!important}#winvid{margin:6px 0}
@@ -68,6 +68,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 #zoom{position:absolute;right:12px;bottom:12px;z-index:4;display:flex;flex-direction:column;gap:8px}#zoom button{width:46px;height:46px;font:bold 26px Arial;border:0;border-radius:8px;background:#36435a;color:#fff;cursor:pointer}
 /* the open point lies over the list, beside the plan, never on top of it */
 #side{width:300px;flex:none}body.shown #side{width:min(560px,46vw)}#sheet{left:0;right:auto;top:var(--hh,56px);width:min(560px,46vw);border-left:0;border-right:3px solid #c00000}
+#sheet .dpr{display:flex;gap:10px;align-items:flex-start;border-top:1px solid #ddd;padding:8px 0}#sheet .dpr img{width:84px;height:112px;object-fit:cover;background:#eee;border-radius:6px;flex:none}#sheet .dpr>div{flex:1;min-width:0}#sheet .dpt{display:flex;gap:8px;align-items:center;margin-bottom:8px}#sheet .dpt b{flex:0 0 30px}#sheet .dpt input{flex:1;min-width:0;width:auto;font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}#sheet .dpr.big{flex-wrap:wrap}#sheet .dpr.big img{width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000}#sheet .dpr.big>div{flex:1 0 100%}
 </style></head><body class="open">
 <header><select id="pick" aria-label="Survey"></select><button id="fit">Fit plan</button><button id="folder">Open folder</button><button id="again">Refresh list</button><span id="info"></span><span style="color:#7ddc98">View only</span></header>
 <div id="main"><div id="side"></div><div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
@@ -97,6 +98,8 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
   <button id="bComp">Detail photos</button>
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
+ <div class="row"><button id="bDimP">Add dim photos</button><input id="dfile" type="file" accept="image/*" multiple style="display:none"><span id="dph" style="font-size:14px;color:#555"></span></div>
+ <div id="dpl"></div><datalist id="dimwhat"><option>Corner to window reveal</option><option>Window width, reveal to reveal</option><option>Window reveal to door leaf</option><option>Door leaf width</option><option>Door leaf to corner</option><option>Door leaf height</option><option>Ground to window sill</option><option>Window height, sill to head</option><option>Ground to gutter</option><option>Reveal depth</option><option>Wall to wall</option><option>Ceiling height</option></datalist>
  <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
  <img id="still" alt="Still from the video" style="display:none;width:100%;max-height:45vh;object-fit:contain;background:#000;border-radius:6px;margin-top:4px"><video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
  <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
@@ -140,7 +143,7 @@ async function openSurvey(name){
     $('info').textContent=d.points.length+' points, saved '+new Date(d.saved).toLocaleString();side(name)}
   catch(e){say('Could not open '+name+': '+e.message)}}
 function side(name){$('side').replaceChildren(...Pts.list().map(p=>{const b=document.createElement('button'),n=document.createElement('b');b.className='pt';b.dataset.id=p.id;n.textContent=p.n;n.style.background=Pts.col(p);
-  const ex=[p.dims.length&&p.dims.length+' dim'+(p.dims.length>1?'s':''),p.notes.length&&p.notes.length+' note'+(p.notes.length>1?'s':''),p.kids.length&&p.kids.length+' detail'+(p.kids.length>1?'s':''),Pts.hasVid(p)&&(info.clips[p.id]?.full?'video':p.vlocal?'video (small copy)':'video (still only)')].filter(Boolean).join(', ');
+  const ex=[p.dims.length&&p.dims.length+' dim'+(p.dims.length>1?'s':''),p.notes.length&&p.notes.length+' note'+(p.notes.length>1?'s':''),p.mp?.length&&p.mp.length+' dim photo'+(p.mp.length>1?'s':''),p.kids.length&&p.kids.length+' detail'+(p.kids.length>1?'s':''),Pts.hasVid(p)&&(info.clips[p.id]?.full?'video':p.vlocal?'video (small copy)':'video (still only)')].filter(Boolean).join(', ');
   b.append(n,p.text||(p.local||Pts.hasVid(p)?'':'(blank)'));if(ex){const s=document.createElement('div');s.textContent=ex;s.style.color='#666';b.append(s)}
   if(p.local){const i=new Image();i.loading='lazy';i.src=p.local;b.append(i)}b.onclick=()=>Pts.openPoint(p.id);return b}))}
 /* the open point: mark it in the list, and offer the clip to Windows (iPhone clips do not always play in a browser) */

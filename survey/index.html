@@ -90,6 +90,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 #list{z-index:6}#title{cursor:pointer}body.inset #swap{display:none}#sets2{flex:0 0 74px}body.inset #sets2{flex:1}.lay{display:flex;gap:8px;margin:0 0 8px;align-items:stretch}.lay .nm{flex:1;min-width:0;text-align:left;padding:10px 12px;overflow-wrap:anywhere}.lay .wk{flex:0 0 116px;padding:0 6px}.lay .off{opacity:.55}.lay button:disabled{opacity:1}.lay i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px}#list .kids .st{margin-left:18px;border-left:2px solid #4a566b}#list .kids .st .go1{font-size:15px;padding:9px 12px}#pln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
 #list .prj{margin:0 0 10px;border-radius:10px;background:#262f3e;overflow:hidden}#list .tr{display:flex;gap:6px;align-items:stretch}#list .tr button{margin:0}#list .tr .go1{flex:1;width:auto;min-width:0;background:none}#list .tr .ed{flex:0 0 64px;width:64px;padding:0;text-align:center;background:none;color:#9fc0ff;font-size:15px}
 #list .kids{border-left:2px solid #4a566b;margin:0 6px 8px 22px}#list .kids .go1{font-size:16px}#list .kids .now{background:#2f5fa8;border-radius:8px}#list small{display:block;color:#aeb8c6;font-size:13px}#list .kids .add{width:auto;background:none;color:#9fc0ff;margin:0}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
+#sheet .dpr{display:flex;gap:10px;align-items:flex-start;border-top:1px solid #ddd;padding:8px 0}#sheet .dpr img{width:84px;height:112px;object-fit:cover;background:#eee;border-radius:6px;flex:none}#sheet .dpr>div{flex:1;min-width:0}#sheet .dpt{display:flex;gap:8px;align-items:center;margin-bottom:8px}#sheet .dpt b{flex:0 0 30px}#sheet .dpt input{flex:1;min-width:0;width:auto;font-size:16px;padding:8px;border:1px solid #888;border-radius:6px}#sheet .dpr.big{flex-wrap:wrap}#sheet .dpr.big img{width:100%;height:auto;max-height:70vh;object-fit:contain;background:#000}#sheet .dpr.big>div{flex:1 0 100%}
 </style></head><body>
 <header><button id="files">Projects</button><div id="title"><div id="name"></div><div id="pln"></div><div id="off">Not saved offline yet</div><div id="cp"></div></div><button id="editplan">Edit plan</button><button id="psave" class="go">Save</button><button id="scale">Set scale</button></header>
 <div id="stage"><canvas id="c"></canvas><div id="cv"></div><div id="bar">
@@ -125,6 +126,8 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
   <button id="bComp">Detail photos</button>
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
+ <div class="row"><button id="bDimP">Add dim photos</button><input id="dfile" type="file" accept="image/*" multiple style="display:none"><span id="dph" style="font-size:14px;color:#555"></span></div>
+ <div id="dpl"></div><datalist id="dimwhat"><option>Corner to window reveal</option><option>Window width, reveal to reveal</option><option>Window reveal to door leaf</option><option>Door leaf width</option><option>Door leaf to corner</option><option>Door leaf height</option><option>Ground to window sill</option><option>Window height, sill to head</option><option>Ground to gutter</option><option>Reveal depth</option><option>Wall to wall</option><option>Ceiling height</option></datalist>
  <div class="row"><button id="lblVid">Add short video</button><input id="vfile" type="file" accept="video/*" style="display:none"><button id="bRmVid">Remove video</button><span id="vmsg" style="font-size:13px;color:#555"></span></div>
  <img id="still" alt="Still from the video" style="display:none;width:100%;max-height:36vh;object-fit:contain;background:#000;border-radius:6px;margin-top:4px"><video id="vid" controls playsinline preload="metadata" style="display:none;width:100%;max-height:40vh;background:#000;border-radius:6px;margin-top:4px"></video>
  <textarea id="ptxt" placeholder="Notes for this photo"></textarea>
@@ -138,7 +141,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 33', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 34', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -736,6 +739,7 @@ async function saveProject(small){
         if(q.dims.length||q.notes.length||kids?.length){const m=await jpg(Pts.markedCopy(q,await loadImg(w),kids));const mm=small?await smaller(m):m;await add('Marked up/'+file+' marked.jpg',await withInfo(mm,t,data)||mm)}};
       await photo(p.id,no,d,{project:name,point:d},txt,d.kids);
       for(const [i,k] of d.kids.entries()){const l=['  Detail D'+(i+1)+(k.name?': '+k.name:'')+(k.st==='unplaced'?' (not placed)':''),...info(k,'    '),...(k.exif&&!k.exif.err?['    Camera: '+Pts.exifLine(k.exif)]:[])];txt.push(...l);await photo(p.id+'|'+k.id,no+'-D'+(i+1),k,{project:name,point:p.n,detail:k},['Point '+p.n+': '+(p.text||''),...l])}
+      for(const m of p.mp||[]){const l='  Dim photo M'+m.n+': '+(m.t||'(not named)')+(m.v?' = '+m.v+' m':'');txt.push(l);await photo(p.id+'|'+m.id,no+'-M'+m.n,{dims:[],notes:[]},{project:name,point:p.n,dimPhoto:{n:m.n,what:m.t,reading:m.v}},['Point '+p.n+': '+(p.text||''),l])}
       if(Pts.hasVid(p)){const st=p.still&&await Pts.working(p.id+'|s'),l='  Video: '+(Pts.clipText(p.clip)||'clip')+(p.vlocal?'':'. Full clip: in the Camera app');txt.push(l);if(st)await add('Videos/'+no+' still.jpg',await withInfo(st,name+'\n'+txt[0]+'\n'+l,{project:name,point:d})||st)}
       const vid=!small&&p.vlocal&&await Pts.working(p.id+'|v');if(vid){const f=no+(vid.type.includes('mp4')?'.mp4':'.mov');txt.push('    File: '+f);await add('Videos/'+f,vid)}
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}

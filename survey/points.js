@@ -23,14 +23,14 @@ function say(t){$('pmt').textContent=t}
 // ---------- storage: point data in the project record, photos and clips as blobs, all on this phone ----------
 const urls=new Map();
 const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''}))});
-const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...(k.exif?{exif:k.exif}:{}),...kd(k)}))});
+const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...(q.mp?.length||q.mpNext?{mpNext:q.mpNext,mp:(q.mp||[]).map(m=>({id:m.id,n:m.n,t:m.t||'',v:m.v||''}))}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...(k.exif?{exif:k.exif}:{}),...kd(k)}))});
 const bad=e=>{$('sync').textContent='NOT SAVED: '+(e&&(e.message||e.name)||'storage error')};
 const key=id=>cur.id+'/'+id, okey=id=>'o/'+cur.id+'/'+id;           // working copy, and the original as the camera gave it
 async function idbPut(id,blob,orig){try{await S.put('blob',{id:(orig?okey:key)(id),blob:new Blob([await blob.arrayBuffer()],{type:blob.type||'image/jpeg'})});return true}catch(e){bad(e);throw e}}
 const original=async id=>(await S.get('blob',okey(id)))?.blob, working=async id=>(await S.get('blob',key(id)))?.blob;
 function localUrl(id,blob){let u=urls.get(id);if(u)URL.revokeObjectURL(u);u=URL.createObjectURL(blob);urls.set(id,u);return u}
 function dropQueued(id){for(const k of[key(id),okey(id)])S.del('blob',k).catch(bad);const u=urls.get(id);if(u){URL.revokeObjectURL(u);urls.delete(id)}}
-function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');dropQueued(p.id+'|s');(p.kids||[]).forEach(k=>dropQueued(p.id+'|'+k.id))}
+function dropPoint(p){dropQueued(p.id);dropQueued(p.id+'|v');dropQueued(p.id+'|s');(p.kids||[]).forEach(k=>dropQueued(p.id+'|'+k.id));(p.mp||[]).forEach(m=>dropQueued(p.id+'|'+m.id))}
 let saving=false;
 function persist(){if(saving||!cur||S.readonly)return;saving=true;const c=cur;queueMicrotask(()=>{saving=false;if(c!==cur)return;c.points=[...pins.values()].sort((a,b)=>a.n-b.n).map(plain);S.put('marks',c).then(()=>{$('sync').textContent=''},bad)})}
 const unpersist=persist;
@@ -43,9 +43,9 @@ function compact(){persist();countMsg();draw()}
 export function init(shell){S=shell;cx=S.g}
 export async function open(c,w,h){
  shut();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();pins=new Map();cur=c;W=w*K;H=h*K;setScale();
- for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,still:null,kids:(q.kids||[]).map(k=>({...k,local:null}))});
+ for(const q of c.points||[])pins.set(q.id,{...q,asset:'',local:null,vlocal:null,still:null,...(q.mp?{mp:q.mp.map(m=>({...m,local:null}))}:{}),kids:(q.kids||[]).map(k=>({...k,local:null}))});
  for(const r of await S.range('blob',c.id+'/',c.id+'0')){const id=r.id.slice(c.id.length+1),[pid,kid]=id.split('|'),p=pins.get(pid);if(!p)continue;
-  if(!kid)p.local=r.url||localUrl(id,r.blob);else if(kid==='v')p.vlocal=r.url||localUrl(id,r.blob);else if(kid==='s')p.still=r.url||localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid);if(k)k.local=r.url||localUrl(id,r.blob)}}
+  if(!kid)p.local=r.url||localUrl(id,r.blob);else if(kid==='v')p.vlocal=r.url||localUrl(id,r.blob);else if(kid==='s')p.still=r.url||localUrl(id,r.blob);else{const k=p.kids.find(x=>x.id===kid)||p.mp?.find(x=>x.id===kid);if(k)k.local=r.url||localUrl(id,r.blob)}}
  blankOff();await upgrade(c);topN();setMode(S.readonly?'pan':'add');countMsg()}
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export const openPoint=id=>{const p=pins.get(id);if(!p)return;if(ed)peClose();if(C)cClose();const r=S.rect();scale=Math.max(scale,.35);ox=r.left+r.width*.35-p.x*scale;oy=r.top+r.height/2-p.y*scale;draw();openSheet(id)};
@@ -247,11 +247,11 @@ let openedAt=0;
 function openSheet(id){listOff();clearTimeout(heldT);held=null;openedAt=Date.now();
  openId=id;const p=pins.get(id);if(!p)return;
  $('sh').textContent='Point '+p.n;$('szl').textContent=mm(p)+' mm';$('ptxt').value=p.text||'';$('ph').classList.remove('big');
- $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
+ $('ph').removeAttribute('src');$('up').textContent='';{const a=(p.dims||[]).length,b=(p.notes||[]).length;$('bEdit').textContent='Zoom / dimension lines'+((a||b)?' ('+(a?a+' dims':'')+(a&&b?', ':'')+(b?b+' notes':'')+')':'')}fillPhoto();fillVid();fillDim();arrowUi(p);$('sheet').style.display='block';$('sheet').scrollTop=0;
 }
 function closeSheet(){clearTimeout(tt);try{$("vid").pause()}catch(e){}const p=pins.get(openId);if(p&&p._dirty){p._dirty=false;persist(p)}openId=null;$('sheet').style.display='none';$('ph').classList.remove('big');draw()}
 let tt=0;
-for(const [b,i] of[['lblPhoto','file'],['lblDet','cfile'],['lblVid','vfile']])$(b).onclick=()=>$(i).click();   // a label tap did not open the picker on the iPhone
+for(const [b,i] of[['lblPhoto','file'],['lblDet','cfile'],['lblVid','vfile'],['bDimP','dfile']])$(b).onclick=()=>$(i).click();   // a label tap did not open the picker on the iPhone
 $('ptxt').addEventListener('input',()=>{const p=pins.get(openId);if(!p)return;p.text=$('ptxt').value;p._dirty=true;draw();clearTimeout(tt);tt=setTimeout(()=>{p._dirty=false;persist(p)},700)});
 $('bClose').onclick=closeSheet;
 
@@ -304,6 +304,22 @@ $('file').addEventListener('change',async e=>{
   await idbPut(p.id,blob);await idbPut(p.id,f,true);p.local=localUrl(p.id,blob);persist(p);if(openId===p.id){fillPhoto();$('up').textContent='Photo saved.'}draw();navigator.storage?.persist?.();
  }catch(err){$('up').textContent='Photo failed: '+((err&&(err.message||err.code))||'error')}
 });
+// ---------- dim photos: photos of a measurement (iPhone Measure), kept in a group behind the one view they belong to ----------
+const later=p=>{p._dirty=true;clearTimeout(tt);tt=setTimeout(()=>{p._dirty=false;persist(p)},700)};
+function fillDim(){const p=pins.get(openId),L=$('dpl');if(!p)return;const a=p.mp||[];$('bDimP').textContent=a.length?'Add more dim photos':'Add dim photos';
+ $('dph').textContent=a.length?a.length+' dim photo'+(a.length>1?'s':'')+' for this view':'';
+ L.replaceChildren(...a.map(m=>{const r=document.createElement('div'),im=new Image(),box=document.createElement('div'),h=document.createElement('b'),t=document.createElement('input'),v=document.createElement('input'),x=document.createElement('button');r.className='dpr';r.dataset.id=m.id;
+  im.loading='lazy';im.alt='Dim photo M'+m.n;if(m.local)im.src=m.local;im.onclick=()=>r.classList.toggle('big');h.textContent='M'+m.n;
+  t.value=m.t||'';t.placeholder='What is measured';t.setAttribute('list','dimwhat');t.className='what';v.value=m.v||'';v.placeholder='Reading, m (optional)';v.inputMode='decimal';v.className='val';
+  t.oninput=()=>{m.t=t.value;later(p)};v.oninput=()=>{m.v=v.value;later(p)};t.readOnly=v.readOnly=!!S.readonly;
+  x.textContent='Remove';x.className='danger';let arm=0;x.onclick=()=>{if(!arm){x.textContent='Sure? Tap again';arm=setTimeout(()=>{arm=0;x.textContent='Remove'},3000);return}clearTimeout(arm);dropQueued(p.id+'|'+m.id);p.mp=p.mp.filter(q=>q!==m);persist(p);fillDim()};
+  const top=document.createElement('div');top.className='dpt';top.append(h,t);const low=document.createElement('div');low.className='dpt';low.append(v);if(!S.readonly)low.append(x);box.append(top,low);r.append(im,box);return r}))}
+$('dfile').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';const p=pins.get(openId);if(!fs.length||!p)return;const tell=t=>{if(openId===p.id)$('dph').textContent=t};let ok=0;
+ for(const f of fs){tell('Saving dim photo '+(ok+1)+' of '+fs.length+'...');
+  try{const blob=await shrink(f,1600),id='m'+uid(),k=p.id+'|'+id;await idbPut(k,blob);await idbPut(k,f,true);if(pins.get(p.id)!==p){dropQueued(k);return}
+   p.mp??=[];p.mpNext=Math.max(p.mpNext||1,...p.mp.map(m=>m.n+1));p.mp.push({id,n:p.mpNext++,t:'',v:'',local:localUrl(k,blob)});ok++;persist(p);if(openId===p.id)fillDim()}
+  catch(err){tell('NOT SAVED, stopped after '+ok+' of '+fs.length+': '+((err&&(err.message||err.code))||'error'));return}}
+ tell(ok+' added. '+p.mp.length+' dim photo'+(p.mp.length>1?'s':'')+' for this view');navigator.storage?.persist?.()});
 // ---------- photo editor: zoom + numbered dimension lines ----------
 let showD=true,showN=true;try{const z=JSON.parse(localStorage.roofshow||'{}');if(z.d===false)showD=false;if(z.n===false)showN=false}catch(e){}
 const pe=$('pe'),pc=$('pc');let pcx=pc.getContext('2d');let pdpr=1;const EP=new Map();
