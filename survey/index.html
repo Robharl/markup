@@ -101,6 +101,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
  <button id="bList">List</button>
  <button id="bReset">Reset sizes</button>
  <button id="bSets">Sets</button>
+ <button id="bRoom">Make room</button>
  <button id="bBlank">Missing photos</button> <button id="bBlankX" style="display:none">Close check</button>
  <span id="sync" style="font-size:13px;color:#b36b00;font-weight:bold"></span><span id="pmt">Press and hold the plan to add a point.</span>
 </div><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="heads" hidden></button><button id="size" hidden>Name</button><button id="turn" hidden>Turn 90°</button><button id="again" hidden>Another</button><button id="txt" hidden>Edit text</button><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
@@ -140,9 +141,10 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 </div>
 <script type="module">
 import * as Pts from './points.js';
+import * as Rooms from './rooms.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 37', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 38', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -175,7 +177,7 @@ const del=(s,k)=>change(s,t=>t.delete(k));
 const range=(s,a,b)=>fetchDb(d=>d.transaction(s).objectStore(s).getAll(IDBKeyRange.bound(a,b,false,true)));
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cur)get('marks','-').then(()=>{if(unsaved)save()}).catch(()=>{})});
 /* has the current work been copied out of the phone with Save? the app cannot see whether OneDrive has uploaded it */
-const sig=(c=cur)=>crc32(new TextEncoder().encode(JSON.stringify([c.rev||0,c.marks,c.points||[]]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
+const sig=(c=cur)=>crc32(new TextEncoder().encode(JSON.stringify([c.rev||0,c.marks,c.points||[],...(c.rooms?.length?[c.rooms]:[])]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
 function copyState(){const e=$('cp');if(!cur){e.textContent='';return}if(unsaved){e.className='bad';e.textContent='LAST CHANGE NOT SAVED';return}const k=cur.copied,same=k&&k.sig===sig();e.className=same?'ok':'';e.textContent=!k?'No copy saved yet':same?'Copy saved '+hhmm(k.t):'Changed since '+hhmm(k.t)}
 const save=()=>put('marks',cur).catch(e=>msg('NOT SAVED: '+(e?.message||e)+'. Take a screenshot, then close and reopen the app.')).catch(e=>msg('NOT SAVED: '+e));
 
@@ -321,6 +323,7 @@ for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;              
   b.onpointerup=b.onpointercancel=end;b.oncontextmenu=e=>e.preventDefault()}
 $('style').onclick=()=>{if($('sty').classList.toggle('show'))styleUI()};$('stx').onclick=()=>$('sty').classList.remove('show');
 const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();sharePlan();ui();draw()};
+const pdfLib=async()=>window.PDFLib||await new Promise((ok,no)=>{const e=el('script',{src:'../pdf-lib.min.js',onload:()=>ok(window.PDFLib),onerror:()=>no(Error('export part not loaded'))});document.head.append(e)});
 const closeDlg=()=>{document.activeElement?.blur?.();settle();$('dlg').classList.remove('show');draft=start=null;draw()};
 const el=(t,o={},...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
 const row=(...k)=>el('div',{className:'row'},...k);
@@ -434,6 +437,8 @@ async function showList(){const n=++listN;
   if(n!==listN)return;out.push(el('div',{id:'ver',textContent:'Version '+VERSION}));L.replaceChildren(...out);L.classList.add('show');
 }
 $('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else{openPrj=null;showList()}};
+Rooms.init({cur:()=>cur,save,image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
+$('bRoom').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.open()}};
 $('title').onclick=()=>$('files').click();$('bSets').onclick=$('sets2').onclick=setsBox;
 let newName='',newPlan=null,swapping=false;
 /* replace plan: a corrected PDF under the same points and markup; the plan it replaces is kept once, so it can be put back */
@@ -482,7 +487,7 @@ $('more').onclick=()=>{const m=selected();if(!m)return;snap();m.open=true;setToo
 
 /* export: markups are added as vectors to page 1 of the original PDF; the stored drawing is not changed */
 async function buildPdf(){
-  const L=window.PDFLib||await new Promise((ok,no)=>{const e=el('script',{src:'../pdf-lib.min.js',onload:()=>ok(window.PDFLib),onerror:()=>no(Error('export part not loaded'))});document.head.append(e)});
+  const L=await pdfLib();
   const rec=await get('pdf',cur.setOf||cur.id), out=await L.PDFDocument.load(rec.data,{updateMetadata:false}), pg=out.getPages()[0], vp=page.getViewport({scale:1});
   const [ox,oy]=vp.convertToPdfPoint(0,0),[ax,ay]=vp.convertToPdfPoint(1,0),[bx,by]=vp.convertToPdfPoint(0,1);      // draw in screen-style page coordinates, whatever the page rotation
   const rgb=h=>L.rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)), font=await out.embedFont(L.StandardFonts.HelveticaBold), F=pg.node.newFontDictionary('MarkupF',font.ref);
@@ -746,7 +751,8 @@ async function saveProject(small){
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.setOf||cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain)},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain),rooms:cur.rooms||[]},null,1));
+    for(const r of await Rooms.files())await add('Rooms/'+r.name,r.blob);
     if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
     const f=new File([makeZip(list,when)],'Survey '+top+'.zip',{type:'application/zip'});
     const note=el('p',{textContent:(small?'SMALL COPY. ':same?'NOTHING HAS CHANGED since the copy saved at '+hhmm(me.copied.t)+'. ':'')+points.length+' point'+(points.length===1?'':'s')+'. '+(bare.length?'No photo on point '+bare.join(', ')+'. ':'')+f.name+', '+(f.size/1048576).toFixed(1)+' MB. Your work is already kept on this phone; this makes a copy. '+(small?'Tap Save, then send it straight to the Claude app if it is listed, or Save to Files and attach it to the chat.':'Tap Save, then Save to Files, and choose the folder.')});

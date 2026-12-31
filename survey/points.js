@@ -22,7 +22,7 @@ function say(t){$('pmt').textContent=t}
 
 // ---------- storage: point data in the project record, photos and clips as blobs, all on this phone ----------
 const urls=new Map();
-const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''})),...(k.quads?.length?{quads:k.quads.map(z=>({k:z.k,t:z.t||'',w:z.w||'',h:z.h||'',q:z.q.map(a=>[a[0],a[1]])}))}:{})});
+const kd=k=>({dims:(k.dims||[]).map(d=>({a:[d.a[0],d.a[1]],b:[d.b[0],d.b[1]],t:d.t||''})),notes:(k.notes||[]).map(n=>({a:[n.a[0],n.a[1]],t:n.t||''})),...(k.quads?.length?{quads:k.quads.map(z=>({k:z.k,t:z.t||'',w:z.w||'',h:z.h||'',...(z.o?{o:z.o}:{}),q:z.q.map(a=>[a[0],a[1]])}))}:{})});
 const plain=q=>({id:q.id,n:q.n,x:q.x,y:q.y,ang:q.ang??null,r:rOf(q),text:q.text||'',exif:q.exif||null,lens:q.lens||'',...(q.clip?{clip:q.clip}:{}),...(q.mp?.length||q.mpNext?{mpNext:q.mpNext,mp:(q.mp||[]).map(m=>({id:m.id,n:m.n,t:m.t||'',v:m.v||''}))}:{}),...kd(q),kids:(q.kids||[]).map(k=>({id:k.id,parent:k.parent||'root',q:k.q,st:k.st||'unplaced',conf:k.conf||0,w:k.w,h:k.h,name:k.name||'',...(k.exif?{exif:k.exif}:{}),...kd(k)}))});
 const bad=e=>{$('sync').textContent='NOT SAVED: '+(e&&(e.message||e.name)||'storage error')};
 const key=id=>cur.id+'/'+id, okey=id=>'o/'+cur.id+'/'+id;           // working copy, and the original as the camera gave it
@@ -510,7 +510,12 @@ function peUp(e){if(!ed||!EP.has(e.pointerId))return;EP.delete(e.pointerId);clea
  else if(ed.mode==='line'&&e.type!=='lostpointercapture'){$('peMsg').textContent='Tap not used ('+e.type+', '+d.kind+', moved '+Math.round(d.moved)+'). Try again.'}}
 pc.addEventListener('lostpointercapture',peUp);pc.addEventListener('pointerup',peUp);pc.addEventListener('pointercancel',peUp);
 pc.addEventListener('wheel',e=>{if(!ed)return;e.preventDefault();const q=pLocal(e),ix=(q.x-ed.ox)/ed.s,iy=(q.y-ed.oy)/ed.s;ed.s=Math.min(Math.max(ed.s*Math.exp(-e.deltaY*.0015),.02),12);ed.ox=q.x-ix*ed.s;ed.oy=q.y-iy*ed.s;ed.fit=false;peDraw()},{passive:false});
-function peClose(){if(!ed)return;clearTimeout(ed.tt);clearTimeout(ed.qt);clearTimeout(ed.ht);if(ed.dirty){persist(ed.pin)}const p=ed.p,wasKid=p!==ed.pin;ed=null;pe.style.display='none';EP.clear();
+export const keepNow=()=>persist();
+/* for Make room: open one point's photo with the corner shapes, put a first Wall shape on it if there is none, and say when it is closed */
+let peAfter=null;
+export function corners(id,after){const p=pins.get(id);if(!p?.local)return after();peOpen(null,p);const t0=Date.now(),wait=()=>{if(!ed||ed.p!==p){if(Date.now()-t0<8000)setTimeout(wait,40);else after();return}peAfter=after;peMode('quad');
+  if(!p.quads.some(z=>z.k==='Wall')&&!S.readonly){p.quads.unshift({k:'Wall',t:'',w:'',h:'',q:[[.12,.12],[.88,.12],[.88,.88],[.12,.88]]});ed.qsel=ed.qfree=0;qStay();peSave();peList();peMode('quad');$('peMsg').textContent='Drag the 4 white dots to the corners of the wall: 2 at the ceiling, 2 at the floor. Then Quadltrl for each window or door, then Done.'}};wait()}
+function peClose(){if(!ed)return;const back=peAfter;peAfter=null;if(back)queueMicrotask(back);clearTimeout(ed.tt);clearTimeout(ed.qt);clearTimeout(ed.ht);if(ed.dirty){persist(ed.pin)}const p=ed.p,wasKid=p!==ed.pin;ed=null;pe.style.display='none';EP.clear();
  if(wasKid){if(C)cList()}else editText(p);draw()}
 $('bEdit').onclick=()=>peOpen();$('peDone').onclick=peClose;$('peLine').onclick=()=>peMode('line');$('peNote').onclick=()=>peMode('note');$('peShD').onclick=()=>{showD=!showD;peShow()};$('peShN').onclick=()=>{showN=!showN;peShow()};$('pePan').onclick=()=>peMode('pan');$('peQuad').onclick=quadAdd;
 $('peFit').onclick=()=>{if(ed){peFit();peDraw()}};
@@ -519,12 +524,12 @@ addEventListener('resize',()=>{if(ed)peResize()});
 $('ph').onclick=()=>{if($('ph').getAttribute('src')&&Date.now()-openedAt>400)peOpen()};   // the tap that opened the point must not also open its photo
 
 // ---------- composite: detail photos placed on their parent photo ----------
-function homog(src,dst){const A=[];for(let i=0;i<4;i++){const x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];A.push([x,y,1,0,0,0,-u*x,-u*y,u]);A.push([0,0,0,x,y,1,-v*x,-v*y,v])}
+export function homog(src,dst){const A=[];for(let i=0;i<4;i++){const x=src[i][0],y=src[i][1],u=dst[i][0],v=dst[i][1];A.push([x,y,1,0,0,0,-u*x,-u*y,u]);A.push([0,0,0,x,y,1,-v*x,-v*y,v])}
  const n=8;for(let c=0;c<n;c++){let m=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[m][c]))m=r;const t=A[c];A[c]=A[m];A[m]=t;const pv=A[c][c];if(Math.abs(pv)<1e-12)return null;
   for(let j=c;j<=n;j++)A[c][j]/=pv;for(let r=0;r<n;r++)if(r!==c){const f=A[r][c];if(f)for(let j=c;j<=n;j++)A[r][j]-=f*A[c][j]}}
  return[A[0][n],A[1][n],A[2][n],A[3][n],A[4][n],A[5][n],A[6][n],A[7][n],1]}
 const mul3=(a,b)=>{const o=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)o.push(a[i*3]*b[j]+a[i*3+1]*b[3+j]+a[i*3+2]*b[6+j]);return o};
-const app3=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
+export const app3=(H,x,y)=>{const w=H[6]*x+H[7]*y+H[8];return[(H[0]*x+H[1]*y+H[2])/w,(H[3]*x+H[4]*y+H[5])/w]};
 function inv3(m){const a=m[0],b=m[1],c=m[2],d=m[3],e=m[4],f=m[5],g=m[6],h=m[7],i=m[8];const A=e*i-f*h,B=-(d*i-f*g),Cc=d*h-e*g;const det=a*A+b*B+c*Cc;if(Math.abs(det)<1e-14)return null;
  return[A/det,-(b*i-c*h)/det,(b*f-c*e)/det,B/det,(a*i-c*g)/det,-(a*f-c*d)/det,Cc/det,-(a*h-b*g)/det,(a*e-b*d)/det]}
 const m3d=H=>'matrix3d('+[H[0],H[3],0,H[6],H[1],H[4],0,H[7],0,0,1,0,H[2],H[5],0,H[8]].join(',')+')';
