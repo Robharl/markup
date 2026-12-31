@@ -144,7 +144,7 @@ import * as Pts from './points.js';
 import * as Rooms from './rooms.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 43', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 44', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -396,7 +396,7 @@ function drawOthers(){if(!shownSets.length)return;g.setTransform(dpr,0,0,dpr,0,0
     g.fillRect(x-r,y-r,2*r,2*r);g.lineWidth=Math.max(r*.15,1);g.strokeStyle='#fff';g.strokeRect(x-r,y-r,2*r,2*r);if(r>=7){g.fillStyle='#fff';g.font='bold '+Math.round(r*1.05)+'px Arial';g.fillText(p.n,x,y+r*.07)}}
   g.globalAlpha=1;g.textAlign='left'}
 /* a tap on a square: look at that point of another set, without changing it */
-function tapOther(cx,cy){const b=$('stage').getBoundingClientRect(),X=cx-b.left,Y=cy-b.top;let best=null,d=1e9;for(const o of shownSets)for(const p of o.points){const s=spot(p),q=Math.hypot(X-s.x,Y-s.y);if(q<Math.max(s.r+4,16)&&q<d){best={o,p};d=q}}
+function tapOther(cx,cy){const b=$('stage').getBoundingClientRect(),X=cx-b.left,Y=cy-b.top;if(sizeTap(X,Y))return true;let best=null,d=1e9;for(const o of shownSets)for(const p of o.points){const s=spot(p),q=Math.hypot(X-s.x,Y-s.y);if(q<Math.max(s.r+4,16)&&q<d){best={o,p};d=q}}
   if(!best)return false;const{o,p}=best,im=el('img',{alt:''});im.style.cssText='max-width:100%;max-height:45vh;display:none;border-radius:6px';
   $('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);   // the click of this same tap must not press a button of the box
   dialog(el('p',{textContent:o.name+', point '+p.n+(p.text?': '+p.text:'')}),im,row(el('button',{textContent:'Work in '+o.name,onclick:()=>{closeDlg();openDoc(o.id,true)}}),el('button',{textContent:'Close',className:'go',onclick:closeDlg})));
@@ -437,7 +437,12 @@ async function showList(){const n=++listN;
   if(n!==listN)return;out.push(el('div',{id:'ver',textContent:'Version '+VERSION}));L.replaceChildren(...out);L.classList.add('show');
 }
 $('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else{openPrj=null;showList()}};
-Rooms.init({cur:()=>cur,save,get,put,del,putPlan:d=>putPlan(d),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
+/* double tap a size on a plan made from scans */
+let sz1=null;function sizeTap(X,Y){if(!cur?.scanPlan||!page||!cur.scanMap)return false;
+  if(Rooms.stale()){const t=Date.now(),a=sz1;sz1={t,k:'old'};if(a?.k==='old'&&t-a.t<450){sz1=null;msg('Drawing the plan again so that its sizes can be tapped...');keepView(()=>Rooms.redraw()).then(()=>msg('Plan drawn again. Now double tap a size.'),x=>msg('The plan could not be drawn: '+(x?.message||x)));return true}return false}
+  const h=Rooms.sizeAt((X-v.x)/v.s,(Y-v.y)/v.s,24/v.s);if(!h){sz1=null;return false}const t=Date.now(),k=h.k+h.r+(h.id||h.x||''),a=sz1;sz1={t,k};if(a?.k===k&&t-a.t<450){sz1=null;$('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);Rooms.typeSize(h);return true}msg('Double tap to correct this size.');return true}
+const keepView=async f=>{const o={...v},w=W,h=H;await f();if(page&&W===w&&H===h){Object.assign(v,o);draw();sharpen()}};
+Rooms.init({cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
 $('bRoom').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.open()}};
 $('title').onclick=()=>$('files').click();$('bSets').onclick=$('sets2').onclick=setsBox;
 let newName='',newPlan=null,swapping=false;
@@ -589,7 +594,7 @@ const unlock=()=>{free=true;clearTimeout(freeT);freeT=setTimeout(()=>{free=false
 c.addEventListener('contextmenu',e=>e.preventDefault());
 /* double tap a line or a route leg: type its length. The nearer end moves, and on a route everything beyond it moves along */
 let tap1=null;
-function twice(p){const t=Date.now(),a=tap1,on=comp&&gap(comp,p)<CR,m=on?null:pickAt(p),id=on?'compass':m?m.id:'blank';tap1={t,p,id};
+function twice(p){const t=Date.now(),a=tap1,on=comp&&gap(comp,p)<CR,m=on?null:pickAt(p);if(!on&&!m&&!start&&!openRoute()&&sizeTap(p.x,p.y)){tap1=null;return true}const id=on?'compass':m?m.id:'blank';tap1={t,p,id};
   if(!a||a.id!==id||t-a.t>450||gap(a.p,p)>30)return false;
   if(id==='compass'){tap1=comp=null;msg('Compass closed.');return true}
   if(id==='blank'){tap1=null;showCompass(p);return true}
