@@ -144,7 +144,7 @@ import * as Pts from './points.js';
 import * as Rooms from './rooms.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 45', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 46', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -439,8 +439,10 @@ async function showList(){const n=++listN;
 $('files').onclick=()=>{if($('list').classList.contains('show')&&page){$('list').classList.remove('show');if(!planMode())Pts.start()}else{openPrj=null;showList()}};
 /* double tap a size on a plan made from scans */
 let sz1=null;function sizeTap(X,Y){if(!cur?.scanPlan||!page||!cur.scanMap)return false;
-  if(Rooms.stale()){const t=Date.now(),a=sz1;sz1={t,k:'old'};if(a?.k==='old'&&t-a.t<450){sz1=null;msg('Drawing the plan again so that its sizes can be tapped...');keepView(()=>Rooms.redraw()).then(()=>msg('Plan drawn again. Now double tap a size.'),x=>msg('The plan could not be drawn: '+(x?.message||x)));return true}return false}
-  const h=Rooms.sizeAt((X-v.x)/v.s,(Y-v.y)/v.s,24/v.s);if(!h){sz1=null;return false}const t=Date.now(),k=h.k+h.r+(h.id||h.x||''),a=sz1;sz1={t,k};if(a?.k===k&&t-a.t<450){sz1=null;$('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);Rooms.typeSize(h);return true}msg('Double tap to correct this size.');return true}
+  const find=()=>Rooms.sizeAt((X-v.x)/v.s,(Y-v.y)/v.s,Math.max(8,24/v.s)),show=h=>{$('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);Rooms.typeSize(h)},t=Date.now(),a=sz1,again=a&&t-a.t<500&&Math.hypot(X-a.X,Y-a.Y)<40;
+  if(Rooms.stale()){sz1={t,X,Y};if(!again)return false;sz1=null;msg('Drawing the plan again...');keepView(()=>Rooms.redraw()).then(()=>{const h=find();if(h)show(h);else msg('Plan drawn again. Now double tap a size.')},x=>msg('The plan could not be drawn: '+(x?.message||x)));return true}
+  if(again&&a.h){sz1=null;show(a.h);return true}   // the first tap says which size: the second may land a little beside it
+  const h=find();sz1=h?{t,X,Y,h}:null;if(!h)return false;msg(h.k==='op'?'Double tap to change this door or window.':'Double tap to correct this size.');return true}
 const keepView=async f=>{const o={...v},w=W,h=H;await f();if(page&&W===w&&H===h){Object.assign(v,o);draw();sharpen()}};
 Rooms.init({cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
 $('bRoom').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.open()}};
