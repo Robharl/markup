@@ -49,7 +49,7 @@ export const world=(a,p)=>add(rot(p,a.f),[a.x,a.y]),local=(a,p)=>rot(sub(p,[a.x,
 export const within=(p,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if((P[i][1]>p[1])!==(P[j][1]>p[1])&&p[0]<(P[j][0]-P[i][0])*(p[1]-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c;return c};
 const away=(p,P)=>Math.min(...edges(P).map(e=>{const s=Math.max(0,Math.min(e.L,dot(sub(p,e.O),e.d)));return len(sub(p,add(e.O,e.d,s)))}));
 /* the outline moved outwards by t */
-const grow=(P,t)=>{const E=edges(P);return P.map((p,i)=>{const a=E[(i+P.length-1)%P.length],b=E[i],k=1+dot(a.n,b.n);return add(p,add(a.n,b.n),t/Math.max(.2,k))})};
+export const grow=(P,t)=>{const E=edges(P);return P.map((p,i)=>{const a=E[(i+P.length-1)%P.length],b=E[i],k=1+dot(a.n,b.n);return add(p,add(a.n,b.n),t/Math.max(.2,k))})};
 
 // ---------- the floor plan: upright A4 at 1:50 if it fits, because that fills a phone screen best; else A3, else a smaller scale ----------
 const SHEETS=[[50,'A4',210,297],[50,'A3',297,420],[50,'A3',420,297],[100,'A3',297,420],[100,'A3',420,297],[200,'A3',420,297],[500,'A3',420,297],[1000,'A3',420,297]];
