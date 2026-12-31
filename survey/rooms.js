@@ -56,7 +56,7 @@ const tag=(R,k)=>(R.by[k]==='read'?'':'~')+f2(R[k]);
 // ---------- the sheet ----------
 /* the room is drawn the same way round as on the plan, from the arrow of the photo of WDO, else of WD; else walking in is up the page */
 const facing=R=>{if(R.scan)return[0,1];const a=R.walls.WDO.p?.ang??(R.walls.WD.p?.ang!=null?R.walls.WD.p.ang+Math.PI:null);if(a==null)return[0,1];const q=Math.round(a/(Math.PI/2));return[[1,0],[0,-1],[-1,0],[0,1]][((q%4)+4)%4]};
-export async function sheet(rm,R){
+export async function sheet(rm,R){const furn=R.scan&&!S.cur().noFurn?(await furnish([rm],(r,p)=>[p[0],p[1]])).L:[];
  const L=await S.pdfLib(),doc=await L.PDFDocument.create(),F=await doc.embedFont('Helvetica'),B=await doc.embedFont('Helvetica-Bold'),mm=72/25.4,col=h=>L.rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255));let pg;
  doc.setTitle(clean(rm.name)+', plan and walls');const K='#000000',BL='#1c4fa0',GY='#666666',RD='#b3261e',show=R.list.filter(w=>w.L>.25),big=Math.max(...R.list.map(w=>w.L));
  const f0=facing(R),turn=R.scan?p=>[p[0]*Math.cos(R.rot)-p[1]*Math.sin(R.rot),p[0]*Math.sin(R.rot)+p[1]*Math.cos(R.rot)]:p=>[p[0]*f0[1]+p[1]*f0[0],-p[0]*f0[0]+p[1]*f0[1]],TP=R.P.map(turn),lo=[0,1].map(i=>Math.min(...TP.map(p=>p[i]))),hi=[0,1].map(i=>Math.max(...TP.map(p=>p[i])));
@@ -74,11 +74,14 @@ export async function sheet(rm,R){
    else poly([E(a,s),E(b,s),E(b,t),E(a,t)],q.k==='Window'?'#dbe9f4':'#ececec',1);
    if(q.no)text(...E((a+b)/2,(s+t)/2+.2),q.no,8,true,0,GY);else if(q.n!=='Door')text(...E((a+b)/2,(s+t)/2+.12),q.n,7,false,0,GY);
    const x=b+.2<w.L-.1?b+.2:Math.max(.1,a-.2),near=x>b?b:a;for(const[p,r,y]of[[0,s,q.rd?.s],[s,t,q.rd?.h],[t,Z,false]])if(r-p>.09)dim(E(x,p),E(x,r),sq(y,r-p),r<Z?[[E(near,r),E(x,r)]]:[])}
+  // furniture that stands against this wall, dashed so that it does not read as part of the wall
+  for(const q of furn){const u=q.V.map(p=>(p[0]-w.O[0])*w.d[0]+(p[1]-w.O[1])*w.d[1]),out=Math.max(...q.V.map(p=>(p[0]-w.O[0])*w.n[0]+(p[1]-w.O[1])*w.n[1])),a=Math.max(0,Math.min(...u)),b=Math.min(w.L,Math.max(...u)),s=Math.max(0,Math.min(...q.V.map(p=>p[2]))),t=Math.min(R.Z,Math.max(...q.V.map(p=>p[2])));if(out<-.35||b-a<.05)continue;
+   for(const[p,r]of[[E(a,s),E(a,t)],[E(a,t),E(b,t)],[E(b,t),E(b,s)],...(s>.03?[[E(a,s),E(b,s)]]:[])])line(p,r,.6,'#7a8088',[3,2]);if(b-a>.35&&q.k!=='Sink')text(...E((a+b)/2,Math.max(s,0)+.1),FN[q.k]||q.k.toLowerCase(),6.5,false,0,GY,true)}
   text(cx,y0-6.5,w.c,13,true,0,RD);text(cx,y0-12,w.what,8);if(!w.ops.length)text(cx,y0+up*.5,w.plain,7.5,false,0,GY)};
  const plan=()=>{const pw=(hi[0]-lo[0])*m,ph=(hi[1]-lo[1])*m,cx=84,cy=172,P=p=>{const q=turn(p);return[cx+(q[0]-(lo[0]+hi[0])/2)*m,cy+(q[1]-(lo[1]+hi[1])/2)*m]},N=(w,s,t)=>P([w.O[0]+w.d[0]*s+w.n[0]*t,w.O[1]+w.d[1]*s+w.n[1]*t]);
   // the walls: each a strip outside the room line, with the corners filled
   const strip=(w,x)=>{const g=v=>Math.max(...R.list.filter(o=>o!==w&&Math.abs(o.d[0]*w.d[0]+o.d[1]*w.d[1])<.9&&(v?Math.hypot(o.O[0]-w.O[0]-w.d[0]*w.L,o.O[1]-w.O[1]-w.d[1]*w.L)<.02&&w.d[0]*o.d[1]-w.d[1]*o.d[0]<0:Math.hypot(o.O[0]+o.d[0]*o.L-w.O[0],o.O[1]+o.d[1]*o.L-w.O[1])<.02&&o.d[0]*w.d[1]-o.d[1]*w.d[0]<0)).map(o=>o.th),0);return[N(w,-g(0)-0,0),N(w,w.L+g(1),0),N(w,w.L+g(1),w.th),N(w,-g(0),w.th)]};
-  for(const w of R.list)poly(strip(w),null,2.4);for(const w of R.list)poly(strip(w),'#b9c4d4',0);poly(R.P.map(P),'#ffffff',1);
+  for(const w of R.list)poly(strip(w),null,2.4);for(const w of R.list)poly(strip(w),'#b9c4d4',0);poly(R.P.map(P),'#ffffff',1);for(const q of furn)for(const[a,b]of Scan.tops(q))line(P(a),P(b),.55,'#8a8f96');
   for(const w of R.list){const n=(s,t)=>N(w,s,t),th=w.th,pd=turn(w.d);
    for(const q of w.ops){if(q.k==='Other'){poly([n(q.a,0),n(q.b,0),n(q.b,-.05),n(q.a,-.05)],'#ececec',.6);continue}poly([n(q.a,0),n(q.b,0),n(q.b,th),n(q.a,th)],'#ffffff',.8);
     if(q.k==='Window'){for(const e of[.42,.58])line(n(q.a,th*e),n(q.b,th*e),.6);continue}
@@ -87,8 +90,8 @@ export async function sheet(rm,R){
    if(w.L>.6){const q=n(w.L*.5+(w.L>1.6&&w.c!=='WD'?.35:0),-.24);text(q[0],q[1],w.c,11,true,Math.abs(pd[1])>.7?90:0,RD)}}
   const X0=cx-pw/2,X1=cx+pw/2,Y0=cy-ph/2,Y1=cy+ph/2,side=(x,y)=>Math.max(...R.list.map(w=>{const q=turn(w.n);return q[0]*x+q[1]*y>.5?w.th*m+Math.max(0,...w.ops.filter(q=>q.k==='Door'&&q.o[0]==='o').map(q=>(q.b-q.a)*m)):0})),ut=side(0,1),ul=side(-1,0),ub=side(0,-1),rd=i=>R.rect&&R.list.some(w=>w.read&&Math.abs(turn(w.d)[i])>.9);
   dim([X0,Y1+ut+9],[X1,Y1+ut+9],sq(rd(0),hi[0]-lo[0]),[[[X0,Y1+ut+1],[X0,Y1+ut+10.5]],[[X1,Y1+ut+1],[X1,Y1+ut+10.5]]]);dim([X0-ul-9,Y0],[X0-ul-9,Y1],sq(rd(1),hi[1]-lo[1]),[[[X0-ul-1,Y0],[X0-ul-10.5,Y0]],[[X0-ul-1,Y1],[X0-ul-10.5,Y1]]]);
-  text(cx,cy+3,rm.name.toUpperCase(),Math.min(11,11*pw*.8*mm/B.widthOfTextAtSize(clean(rm.name.toUpperCase()),11)),true);text(cx,cy-2,(R.list.every(w=>w.read)||rd(0)&&rd(1)?'':'~')+R.area.toFixed(1)+' sq m, ceiling '+tag(R,'Z'),Math.min(8,pw*.9));text(cx,Y0-ub-9,'PLAN',13,true,0,RD);
-  const hasDir=R.scan?R.placed:R.walls.WDO.p?.ang!=null||R.walls.WD.p?.ang!=null;text(cx,Y0-ub-14,hasDir?'same way round as the main plan':R.scan?'':'WD at the bottom, as you walk in',8,false,0,GY)};
+  text(cx,cy+3,rm.name.toUpperCase(),Math.min(11,11*pw*.8*mm/B.widthOfTextAtSize(clean(rm.name.toUpperCase()),11)),true,0,K,!!furn.length);text(cx,cy-2,(R.list.every(w=>w.read)||rd(0)&&rd(1)?'':'~')+R.area.toFixed(1)+' sq m, ceiling '+tag(R,'Z'),Math.min(8,pw*.9),false,0,K,!!furn.length);text(cx,Y0-ub-9,'PLAN',13,true,0,RD);
+  const hasDir=R.scan?R.placed:R.walls.WDO.p?.ang!=null||R.walls.WD.p?.ang!=null;text(cx,Y0-ub-14,hasDir?'same way round as the main plan':R.scan?'':'WD at the bottom, as you walk in',8,false,0,GY);if(furn.length)text(cx,Y0-ub-18.5,'grey: furniture from the scan, approximate',8,false,0,GY)};
  const pages=Math.ceil(show.length/4),left=(x,y,t,z=9,b=false)=>pg.drawText(clean(t),{x:x*mm,y:y*mm,size:z,font:b?B:F});
  for(let k=0;k<pages;k++){pg=doc.addPage([1190.55,841.89]);if(!k)plan();show.slice(k*4,k*4+4).forEach((w,i)=>elev(w,i%2?340:208,i<2?196:80));
   poly([[10,8],[410,8],[410,50],[10,50]],null,.8);left(14,42,(rm.name+', plan and walls: '+S.project()).slice(0,95).toUpperCase(),14,true);
@@ -105,7 +108,8 @@ export const fileName=rm=>(clean(rm.name).replace(/[\\/:*?"<>|.\[\]]/g,' ').repl
 export async function files(){const out=[];for(const rm of rooms())try{const R=await work(rm);if(R.ok)out.push({name:fileName(rm),blob:await sheet(rm,R)})}catch{}return out}
 
 // ---------- 3D ----------
-let furnOn=true;const FN={Storage:'cupboard or counter',Refrigerator:'fridge',Television:'TV'};
+let furnOn=true;   // in the 3D view; the drawings have their switch in cur.noFurn
+const FN={Storage:'cupboard or counter',Refrigerator:'fridge',Television:'TV'};
 /* the furniture of these rooms from their USDZ files, and what to say about rooms without it. put turns a point of the room into the axes of the 3D view */
 async function furnish(rs,put,name){const L=[],none=[];for(const r of rs)if(r.scan){let q=null;try{const b=r.src?.usdz&&await S.get('blob',srcId(r,'usdz'));q=b&&await Scan.furniture(r,await b.blob.arrayBuffer())}catch{}
   if(!q){none.push(r.name);continue}for(const z of q)L.push({...z,room:name?.(r),V:z.V.map(p=>[...put(r,p),p[2]])})}
@@ -179,12 +183,13 @@ export function open(){room=null;const L=rooms(),c=S.cur(),bd=el('div',{classNam
  bd.append(el('button',{className:'wide go',textContent:'Import scan',id:'rmscan',onclick:()=>pick.click()}),el('p',{style:'font-size:14px;color:#555;margin:6px 0',textContent:'Choose the JSON and the USDZ of the room together. The app keeps both.'}),pick,say);held=null;
  if(c.scanPlan){if(L.some(r=>r.scan)){const t=el('input',{type:'text',inputMode:'decimal',value:c.scanOut||'',placeholder:'0.25'});t.oninput=()=>{c.scanOut=t.value.trim().replace(',','.');touch()};bd.append(el('button',{className:'wide',textContent:'Turn the plan 90 degrees',id:'rmturn',onclick:()=>{c.scanTurn=((c.scanTurn||0)+3)%4;touch();open()}}),mover(c),el('button',{className:'wide',textContent:'Whole plan in 3D',id:'rmall3',onclick:()=>whole3(open)}),el('label',{},'Thickness of the outside walls, in metres',t))}}
  else if(L.some(r=>r.scan))bd.append(el('p',{style:'font-size:14px;color:#555',textContent:'This plan is a PDF, so scans only make room sheets here. For a plan that builds itself from scans: tap Projects, then the project name, then + Add plan, then Start from room scans.'}));
+ if(L.some(r=>r.src?.usdz)){const k=el('input',{type:'checkbox',checked:!c.noFurn,id:'rmfurn'});k.style.cssText='width:26px;height:26px;flex:none';k.onchange=()=>{c.noFurn=!k.checked;touch()};bd.append(el('label',{style:'display:flex;gap:10px;align-items:center;margin-top:12px;font-size:15px'},k,'Furniture on the plan and the room sheets'))}
  bd.append(el('button',{className:'wide red',textContent:'+ New room from photos',id:'rmnew',onclick:()=>{const r={id:'r'+Date.now().toString(36),name:'Room '+(L.length+1),w:'',d:'',h:'',walls:{}};guess(r);(c.rooms??=[]).push(r);save();form(r)}}));shell('Rooms',close,bd)}
 /* double tap a size on the plan: type the reading, and the plan is drawn again. x and y are PDF points from the top left, near is how far off a tap may be.
    A size's number beats a door's swing, and the swing beats the size's line, because those lines run across doors */
 export function sizeAt(x,y,near){const m=S.cur().scanMap;if(!m?.hits)return null;let b=null,d=near;for(const h of m.hits){const[p,q,u,w]=h.seg,X=u-p,Y=w-q,t=Math.max(0,Math.min(1,((x-p)*X+(y-q)*Y)/(X*X+Y*Y||1))),far=Math.hypot(x-p-t*X,y-q-t*Y),g=h.at?Math.min(Math.hypot(x-h.at[0],y-h.at[1]),far+near*.5):h.box&&Scan.within([x,y],h.box)?0:Math.min(far,h.sw&&Scan.within([x,y],h.sw)?near*.4:1e9);if(g<d){d=g;b=h}}return b}
 export const stale=()=>{const m=S.cur().scanMap;return!!m&&m.v!==Scan.VER};
-export async function redraw(){const c=S.cur(),{data,map}=await Scan.plan(c,S.project(),await S.pdfLib());Scan.carry(Pts.list(),c.scanMap,map);c.scanMap=map;delete c.scanDirty;delete c.scale;Pts.keepNow();await S.putPlan(data.buffer)}
+export async function redraw(){const c=S.cur(),at=Scan.layout(c).at,furn=c.noFurn?[]:(await furnish((c.rooms||[]).filter(r=>at[r.id]),(r,p)=>Scan.world(at[r.id],p))).L,{data,map}=await Scan.plan(c,S.project(),await S.pdfLib(),furn);Scan.carry(Pts.list(),c.scanMap,map);c.scanMap=map;delete c.scanDirty;delete c.scale;Pts.keepNow();await S.putPlan(data.buffer)}
 /* a reading as typed or as a laser app sends it: 1.51, 1,51, 1.510 m, 1510 mm */
 export function reading(t){const m=String(t).trim().toLowerCase().match(/^(\d*[.,]?\d+)\s*(mm|cm|m)?$/);if(!m)return null;let v=parseFloat(m[1].replace(',','.'));if(m[2]==='mm'||!m[2]&&v>=50)v/=1000;else if(m[2]==='cm')v/=100;return v<200?+v.toFixed(3):null}
 export function typeSize(h){const c=S.cur(),r=c.rooms.find(x=>x.id===h.r),r2=c.rooms.find(x=>x.id===h.r2);if(!r)return;const sh=Scan.shape(r),N=Scan.names(r),F=r.fix,rows=[];let title,sw=null,setO=()=>{};const put=(o,k,v)=>{if(v==null)delete o[k];else o[k]=String(v)};
@@ -210,7 +215,7 @@ const touch=()=>{S.cur().scanDirty=true;save()};
    Stored as blob '<plan>/scan-<room>|json' and '|usdz'; r.src holds the original file names. */
 const kindOf=f=>/\.usdz$/i.test(f.name)?'usdz':/\.json$/i.test(f.name)?'json':'',stem=n=>String(n||'').replace(/\.\w+$/,'').toLowerCase().trim(),srcId=(r,k)=>S.cur().id+'/scan-'+r.id+'|'+k;
 async function keepSrc(r,k,f){const b=await f.arrayBuffer();if(k==='usdz'&&(new Uint8Array(b,0,Math.min(2,b.byteLength)).join()!=='80,75'))throw Error('This is not a USDZ file.');
- await S.put('blob',{id:srcId(r,k),blob:new Blob([b],{type:k==='json'?'application/json':'model/vnd.usdz+zip'})});(r.src??={})[k]=f.name;save()}
+ await S.put('blob',{id:srcId(r,k),blob:new Blob([b],{type:k==='json'?'application/json':'model/vnd.usdz+zip'})});(r.src??={})[k]=f.name;k==='usdz'?touch():save()}
 const same=(a,b)=>{const A=Scan.edges(a.P),B=Scan.edges(b.P);return A.length===B.length&&A.every((e,i)=>Math.abs(e.L-B[i].L)<.02)};
 async function addSrc(r,fs){const bad=[];for(const f of fs)try{const k=kindOf(f);if(!k)throw Error('Only the JSON and USDZ files are kept.');if(k==='json'&&!Scan.read(await f.text()).some(q=>same(q.scan,r.scan)))throw Error('This is a scan of another room, or a newer scan of this one. It was not kept.');if(k==='usdz'&&!await Scan.furniture(r,await f.arrayBuffer()))throw Error('This is a scan of another room, or a newer scan of this one. It was not kept.');await keepSrc(r,k,f)}catch(e){bad.push(f.name+': '+(e?.message||e))}return bad.join(' ')}
 export const missing=()=>rooms().filter(r=>r.scan).map(r=>[r.name,['json','usdz'].filter(k=>!r.src?.[k]).map(k=>k.toUpperCase())]).filter(m=>m[1].length);
@@ -287,7 +292,7 @@ function sync(r){let n=0;for(const c of CODES){const p=Pts.list().find(p=>p.id==
 async function result(r){const me=++busy,vw=el('div',{className:'vw'}),ti=el('div',{className:'ti',textContent:'Making the room...'}),tabs=el('div',{className:'tabs'});shell(r.name,()=>form(r),vw,tabs);vw.append(ti);
  let R,pdf,img;try{R=await work(r);pdf=await sheet(r,R);img=URL.createObjectURL(await S.image(pdf))}catch(e){ti.textContent='Could not make the room: '+(e?.message||e);return}if(me!==busy)return URL.revokeObjectURL(img);
  const f=new File([pdf],fileName(r),{type:'application/pdf'});let full=false;
- const draw=async t=>{view?.end();view=null;vw.replaceChildren();if(t==='pdf'){view=pan(vw,img);tabs.replaceChildren(b('Sheet','on',()=>draw('pdf')),b('3D','',()=>draw('3d')),b('Send PDF','',async()=>{try{await S.share(f)}catch(e){if(e.name!=='AbortError')alertIn('Could not send: '+e.message)}}))}
+ const draw=async t=>{view?.end();view=null;vw.replaceChildren();if(t==='pdf'){view=pan(vw,img);tabs.replaceChildren(b('Sheet','on',()=>draw('pdf')),b('3D','',()=>draw('3d')),...(r.scan&&r.src?.usdz?[b(S.cur().noFurn?'Show furniture':'Hide furniture','',()=>{const c=S.cur();c.noFurn=!c.noFurn;touch();result(r)})]:[]),b('Send PDF','',async()=>{try{await S.share(f)}catch(e){if(e.name!=='AbortError')alertIn('Could not send: '+e.message)}}))}
   else{const i=el('div',{className:'ti'}),h=el('div',{style:'position:absolute;inset:0'});vw.append(h,i);let q;const T=(on)=>tabs.replaceChildren(b('Sheet','',()=>draw('pdf')),b('Turn','over'===on?'on':'',()=>{q.go('over');T('over')}),b('From above',on==='top'?'on':'',()=>{q.go('top');T('top')}),b('Inside',on==='in'?'on':'',()=>{q.go('in');T('in')}),b(full?'Hide near walls':'All walls','',()=>{full=!full;q.full(full);T(on)}),...(r.scan?[b(furnOn?'Hide furniture':'Show furniture','',()=>{furnOn=!furnOn;q.furn(furnOn);i.textContent=furnOn?F.note:'';T(on)})]:[]));tabs.style.flexWrap='wrap';
    const F=await furnish([r],(r,p)=>[p[0],p[1]]);if(me!==busy)return;R.furn=F.L;if(furnOn)i.textContent=F.note;
    try{q=await model(h,r,R,t=>i.textContent=t)}catch(e){i.textContent='3D could not start: '+(e?.message||e);T('');return}if(me!==busy)return q.end();q.full(full);view=q;T('over')}};
