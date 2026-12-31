@@ -1,0 +1,77 @@
+/* Rooms from a LiDAR scan (RoomTrace JSON): reading the file, typed corrections, joining rooms at a shared door, and the floor plan drawn from them.
+   A room's outline runs clockwise seen from above (y up), so each wall goes from its left end to its right end as you face it from inside. Metres. */
+export const nn=t=>{const s=String(t??'').trim().replace(',','.');if(s==='')return null;const v=parseFloat(s);return isFinite(v)&&v>=0&&v<200?v:null};
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a),rot=(a,f)=>[a[0]*Math.cos(f)-a[1]*Math.sin(f),a[0]*Math.sin(f)+a[1]*Math.cos(f)];
+export const area=P=>Math.abs(P.reduce((s,p,i)=>{const q=P[(i+1)%P.length];return s+p[0]*q[1]-q[0]*p[1]},0)/2);
+export const edges=P=>P.map((p,i)=>{const v=sub(P[(i+1)%P.length],p),L=len(v),d=[v[0]/L,v[1]/L];return{O:p,d,n:[-d[1],d[0]],L}});
+
+// ---------- reading the file ----------
+export function read(text){let j;try{j=JSON.parse(text)}catch{throw Error('This is not a JSON file from RoomTrace.')}
+ if(!Array.isArray(j?.rooms)||!j.rooms.length)throw Error('No room was found in this file. In RoomTrace, export the room as JSON.');if(j.units?.length&&j.units.length!=='m')throw Error('This file is not in metres. Change the units in RoomTrace and export again.');
+ return j.rooms.map(r=>{let P=(r.floorPolygon?.points||r.floorRings?.[0]?.points||[]).map(p=>[p.x,-p.y]);P=P.filter((p,i)=>len(sub(p,P[(i+1)%P.length]))>.02);if(P.length<3)throw Error('The scan of "'+(r.name||'this room')+'" has no closed outline. Scan the room again.');
+  if(P.reduce((s,p,i)=>{const q=P[(i+1)%P.length];return s+p[0]*q[1]-q[0]*p[1]},0)>0)P.reverse();
+  // straighten: the longest wall along the page, and walls that are nearly square to it made exactly square
+  const lg=edges(P).sort((a,b)=>b.L-a.L)[0],f=-Math.atan2(lg.d[1],lg.d[0]),o=lg.O,T=p=>rot(sub(p,o),f);P=P.map(T);
+  const flat=e=>Math.abs(e.d[1])<.09?'x':Math.abs(e.d[0])<.09?'y':'';let E=edges(P);if(E.every(flat))for(let i=0;i<P.length;i++){const j=(i+1)%P.length,k=flat(E[i])==='x'?1:0,m=(P[i][k]+P[j][k])/2;P[i]=[...P[i]];P[j]=[...P[j]];P[i][k]=P[j][k]=m}
+  P=P.filter((p,i)=>{const a=P[(i+P.length-1)%P.length],b=P[(i+1)%P.length],u=sub(p,a),v=sub(b,p);return Math.abs(u[0]*v[1]-u[1]*v[0])>.004*len(u)*len(v)});E=edges(P);
+  const ops=[];for(const[k,L]of[['Door',r.doors],['Window',r.windows],['Door',r.openings]])for(const q of L||[]){const c=T([q.centerPoint.x,-q.centerPoint.y]);let b=null;E.forEach((e,i)=>{const s=dot(sub(c,e.O),e.d),t=Math.abs(dot(sub(c,e.O),e.n))+Math.max(0,-s,s-e.L)*3;if(!b||t<b.t)b={i,s,t}});if(!b||b.t>.6)continue;const w=Math.min(q.width,E[b.i].L);ops.push({id:q.id,k,w:b.i,c:Math.min(E[b.i].L-w/2,Math.max(w/2,b.s)),wd:w,h:q.height,s:q.sillHeight>.03?q.sillHeight:0,pass:L===r.openings})}
+  return{name:r.name||j.title||'Room',scan:{P,H:r.height||r.metrics?.maximumHeight||0,ops,at:r.createdAt||j.createdAt||''},fix:{h:'',L:{},ops:{}}}})}
+
+// ---------- typed readings go over the scanned sizes ----------
+export function shape(rm){const F=rm.fix,P=rm.scan.P.map(p=>[...p]),E0=edges(P),n=P.length;
+ for(const[i,t]of Object.entries(F.L)){const L=nn(t);if(!L||!E0[i])continue;const e=edges(P)[i],k=L-e.L,end=dot(P[(+i+1)%n],e.d)-.01;for(const p of P)if(dot(p,e.d)>=end){p[0]+=e.d[0]*k;p[1]+=e.d[1]*k}}
+ const E=edges(P),ops=rm.scan.ops.map((q,i)=>{const f=F.ops[q.id]||{},L0=E0[q.w].L,L=E[q.w].L,w=Math.min(nn(f.w)||q.wd,L),a0=q.c-q.wd/2,b0=L0-q.c-q.wd/2,g=(w-q.wd)/2,gap=z=>z<.2?z:z-g;
+  let a=nn(f.a);if(a==null)a=a0<=b0?gap(a0):L-gap(b0)-w;a=Math.max(0,Math.min(L-w,a));return{id:q.id,k:q.k,no:(q.k==='Door'?'D':'W')+(rm.scan.ops.slice(0,i+1).filter(z=>z.k===q.k).length),i:q.w,a,b:a+w,s:nn(f.s)??q.s,h:nn(f.h)||q.h,o:f.o||'',pass:q.pass,read:{w:!!nn(f.w),h:!!nn(f.h),s:nn(f.s)!=null,a:nn(f.a)!=null}}});
+ return{P,E,ops,H:nn(F.h)||rm.scan.H,readH:!!nn(F.h)}}
+export const entry=rm=>{const D=rm.scan.ops.filter(q=>q.k==='Door');return D.find(q=>q.id===(rm.join?.door||rm.entry))||D[0]};
+/* names as you walk in through the entry door; a room that is not four-sided numbers its walls clockwise from WD */
+export function names(rm){const n=rm.scan.P.length,e=entry(rm)?.w||0,N=[];for(let k=0;k<n;k++)N[(e+k)%n]=n===4?['WD','WL','WDO','WR'][k]:k?'W'+(k+1):'WD';return N}
+
+// ---------- where each room lies ----------
+export const root=L=>L.find(r=>r.scan&&!r.join?.to)||L.find(r=>r.scan);
+export function layout(c){const L=(c.rooms||[]).filter(r=>r.scan),at={},r0=root(L);if(!r0)return{at,left:[]};const sh=new Map(L.map(r=>[r.id,shape(r)]));at[r0.id]={f:(c.scanTurn||0)*Math.PI/2,x:0,y:0};
+ for(let go=true;go;){go=false;for(const r of L){if(at[r.id]||!r.join?.to||!at[r.join.to])continue;const T=sh.get(r.join.to),A=at[r.join.to],q=T?.ops.find(z=>z.id===r.join.toDoor),me=sh.get(r.id),m=me.ops.find(z=>z.id===r.join.door);if(!q||!m)continue;
+  const e=T.E[q.i],w=p=>add(rot(p,A.f),[A.x,A.y]),nT=rot(e.n,A.f),C=add(w(add(e.O,e.d,(q.a+q.b)/2)),nT,nn(r.join.t)??.1),g=me.E[m.i];let f=Math.atan2(-nT[1],-nT[0])-Math.atan2(g.n[1],g.n[0]);const s=rot(add(g.O,g.d,(m.a+m.b)/2),f);at[r.id]={f,x:C[0]-s[0],y:C[1]-s[1]};go=true}}
+ for(const id in at)Object.assign(at[id],{P:sh.get(id).P,sh:sh.get(id)});
+ const inside=[];const ids=Object.keys(at),box=id=>{const W=at[id].P.map(p=>world(at[id],p));return[Math.min(...W.map(p=>p[0])),Math.min(...W.map(p=>p[1])),Math.max(...W.map(p=>p[0])),Math.max(...W.map(p=>p[1]))]};
+ for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){const a=box(ids[i]),b=box(ids[j]),x=Math.min(a[2],b[2])-Math.max(a[0],b[0]),y=Math.min(a[3],b[3])-Math.max(a[1],b[1]);if(x>.08&&y>.08&&at[ids[i]].P.length===4&&at[ids[j]].P.length===4)inside.push([ids[i],ids[j],Math.min(x,y)])}
+ return{at,left:L.filter(r=>!at[r.id]),over:inside}}
+export const world=(a,p)=>add(rot(p,a.f),[a.x,a.y]),local=(a,p)=>rot(sub(p,[a.x,a.y]),-a.f);
+export const within=(p,P)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if((P[i][1]>p[1])!==(P[j][1]>p[1])&&p[0]<(P[j][0]-P[i][0])*(p[1]-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c;return c};
+const away=(p,P)=>Math.min(...edges(P).map(e=>{const s=Math.max(0,Math.min(e.L,dot(sub(p,e.O),e.d)));return len(sub(p,add(e.O,e.d,s)))}));
+/* the outline moved outwards by t */
+const grow=(P,t)=>{const E=edges(P);return P.map((p,i)=>{const a=E[(i+P.length-1)%P.length],b=E[i],k=1+dot(a.n,b.n);return add(p,add(a.n,b.n),t/Math.max(.2,k))})};
+
+// ---------- the floor plan: upright A4 at 1:50 if it fits, because that fills a phone screen best; else A3, else a smaller scale ----------
+const SHEETS=[[50,'A4',210,297],[50,'A3',297,420],[50,'A3',420,297],[100,'A3',297,420],[100,'A3',420,297],[200,'A3',420,297],[500,'A3',420,297],[1000,'A3',420,297]];
+export async function plan(c,title,PDFLib){const L=PDFLib,{at,left,over}=layout(c),rs=(c.rooms||[]).filter(r=>at[r.id]),out=nn(c.scanOut)||.25,doc=await L.PDFDocument.create(),mm=72/25.4,F=await doc.embedFont('Helvetica'),B=await doc.embedFont('Helvetica-Bold'),col=h=>L.rgb(...[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255)),clean=t=>String(t).replace(/[^\x20-\x7e\xa0-\xff]/g,' ');
+ const all=rs.flatMap(r=>grow(at[r.id].P,out).map(p=>world(at[r.id],p))),x0=Math.min(0,...all.map(p=>p[0])),x1=Math.max(...all.map(p=>p[0]),1),y0=Math.min(...all.map(p=>p[1]),0),y1=Math.max(...all.map(p=>p[1]),1);
+ const[sc,paper,PW,PH]=SHEETS.find(([s,,w,h])=>(x1-x0)*1000/s<=w-22&&(y1-y0)*1000/s<=h-72)||SHEETS.at(-1),pg=doc.addPage([PW*mm,PH*mm]),k=1000/sc,ox=PW/2-(x0+x1)/2*k,oy=(PH+52)/2-(y0+y1)/2*k,Q=p=>[(ox+p[0]*k)*mm,(oy+p[1]*k)*mm];
+ const poly=(P,fill,w,s='#000000')=>pg.drawSvgPath('M'+P.map(p=>{const q=Q(p);return q[0].toFixed(2)+' '+(-q[1]).toFixed(2)}).join('L')+'Z',{x:0,y:0,...(fill?{color:col(fill)}:{}),...(w?{borderColor:col(s),borderWidth:w}:{})});
+ const line=(a,b,w=.6,s='#000000',dash)=>{const p=Q(a),q=Q(b);pg.drawLine({start:{x:p[0],y:p[1]},end:{x:q[0],y:q[1]},thickness:w,color:col(s),...(dash?{dashArray:dash}:{})})};
+ const text=(p,t,z=8,b=false,r=0,s='#000000',bg=false)=>{t=clean(t);const f=b?B:F,w=f.widthOfTextAtSize(t,z),q=Q(p),C=Math.cos(r*Math.PI/180),S=Math.sin(r*Math.PI/180),A=(x,y)=>({x:q[0]+x*C-y*S,y:q[1]+x*S+y*C});if(bg)pg.drawRectangle({...A(-w/2-1.3,-z*.36-.8),width:w+2.6,height:z+.6,rotate:L.degrees(r),color:L.rgb(1,1,1)});pg.drawText(t,{...A(-w/2,-z*.34),size:z,font:f,rotate:L.degrees(r),color:col(s)})};
+ for(const r of rs)poly(grow(at[r.id].P,out).map(p=>world(at[r.id],p)),null,2.4);for(const r of rs)poly(grow(at[r.id].P,out).map(p=>world(at[r.id],p)),'#b9c4d4');
+ const used=new Map();for(const r of rs)if(r.join?.to&&at[r.join.to]){const t=nn(r.join.t)??.1;used.set(r.join.door,t);used.set(r.join.toDoor,t)}
+ const each=f=>{for(const r of rs){const a=at[r.id],s=a.sh;for(const q of s.ops)f(q,(x,t)=>{const e=s.E[q.i];return world(a,add(add(e.O,e.d,x),e.n,t))},used.get(q.id)??out,r)}};
+ each((q,N,t)=>poly([N(q.a,0),N(q.b,0),N(q.b,t),N(q.a,t)],'#ffffff',.8));
+ for(const r of rs)poly(at[r.id].P.map(p=>world(at[r.id],p)),'#ffffff',1.1);
+ each((q,N,t,r)=>{if(q.k==='Window'){for(const e of[.42,.58])line(N(q.a,t*e),N(q.b,t*e));return}line(N(q.a,0),N(q.b,0),1.4,'#ffffff');const w=q.b-q.a,o=q.o;
+  if(o[0]==='i'||o[0]==='o'){const d=o[0]==='i'?-1:1,t0=d>0?t:0,h=o[1]==='l'?q.a:q.b,e=o[1]==='l'?1:-1;line(N(h,t0),N(h,t0+d*w),1.3);let p=null;for(let i=0;i<=20;i++){const g=Math.PI/2*i/20,m=N(h+e*w*Math.sin(g),t0+d*w*Math.cos(g));if(p)line(p,m,.5);p=m}}
+  else if(o[0]==='s'){const d=o==='sl'?-1:1;poly([N(q.a,-.03),N(q.b,-.03),N(q.b,-.07),N(q.a,-.07)],'#ffffff',.7);line(N(d<0?q.a:q.b,-.05),N((d<0?q.a:q.b)+d*w,-.05),.5,'#666666',[2,2])}});
+ for(const r of rs){const a=at[r.id],s=a.sh,W=a.P.map(p=>world(a,p)),bx=[Math.min(...W.map(p=>p[0])),Math.min(...W.map(p=>p[1])),Math.max(...W.map(p=>p[0])),Math.max(...W.map(p=>p[1]))],cx=(bx[0]+bx[2])/2,cy=(bx[1]+bx[3])/2,w=bx[2]-bx[0],h=bx[3]-bx[1],K=50/sc,pt=1/(k*mm);
+  const lab=(x)=>{let red=false;s.E.forEach((e,i)=>{const d=rot(e.d,a.f);if(Math.abs(Math.abs(d[x])-1)<.02&&nn(r.fix.L[i]))red=true});return red?'':'~'},fit=(t,z,b,room)=>Math.min(z,z*room/(((b?B:F).widthOfTextAtSize(clean(t),z)+4)*pt));
+  const up=h>w*1.6&&w<1.6,R=up?90:0,room=up?h:w,nm=r.name.toUpperCase(),in2=lab(0)&&lab(1)?'~':'',l2=(lab(0)||lab(1)?'~':'')+area(a.P).toFixed(1)+' sq m, ceiling '+(s.readH?'':'~')+s.H.toFixed(2),off=(z)=>up?[cx-z*pt,cy]:[cx,cy+z*pt];void in2;
+  text(off(6),nm,fit(nm,12,true,room*.72),true,R);text(off(-7),l2,fit(l2,8,false,room*.72),false,R);
+  const y=bx[3]-Math.min(.55,h*.2),x=bx[0]+Math.min(.4,w*.2),tick=(p)=>line(add(p,[-2.4*pt,-2.4*pt]),add(p,[2.4*pt,2.4*pt]),.5,'#1c4fa0');
+  for(const[p,q,t,v]of[[[bx[0],y],[bx[2],y],lab(0)+w.toFixed(2),0],[[x,bx[1]],[x,bx[3]],lab(1)+h.toFixed(2),90]]){line(p,q,.5,'#1c4fa0');tick(p);tick(q);text([(p[0]+q[0])/2+(v?0:.0),(p[1]+q[1])/2+(v?-h*.22:0)],t,8,false,v,'#1c4fa0',true)}}
+ const put=(x,y,t,z=8,b=false,s='#000000')=>pg.drawText(clean(t),{x:x*mm,y:y*mm,size:z,font:b?B:F,color:col(s)}),room=(PW-28)*mm;pg.drawRectangle({x:10*mm,y:8*mm,width:(PW-20)*mm,height:44*mm,borderColor:col('#000000'),borderWidth:.8});
+ const cut=(t,z,b)=>{t=clean(t);const f=b?B:F;while(t.length>4&&f.widthOfTextAtSize(t,z)>room)t=t.slice(0,-1);return t},w=[...(left?.length?['Not joined yet, so not shown: '+left.map(r=>r.name).join(', ')+'.']:[]),...(over||[]).map(o=>{const n=i=>rs.find(r=>r.id===o[i]).name;return n(0)+' and '+n(1)+' overlap by '+o[2].toFixed(2)+': check the shared door.'})];if(!rs.length)w.unshift('No rooms yet. Tap Make room, then Import scan.');
+ put(14,45,cut(('Floor plan from room scans: '+title).toUpperCase(),12,true),12,true);put(14,39.5,'Scale 1:'+sc+' at '+paper+'. Print at 100% / actual size. Dimensions in metres.');put(14,35,'Made on the phone '+new Date().toLocaleString('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+'. Outside walls '+(nn(c.scanOut)?'':'not measured, ')+'drawn '+out.toFixed(2)+'.');
+ put(14,30.5,'~ = from the LiDAR scan: walls about 0.05 either way, windows more. No ~ = read on site.');if(w.length)put(14,26,cut(w.join(' '),8,true),8,true,'#b3261e');put(14,12,cut('INDICATIVE ONLY. Not for construction or submission without a site survey.',8,true),8,true);
+ for(let i=0;i<2;i++)pg.drawRectangle({x:(14+i*20)*mm,y:17*mm,width:20*mm,height:2*mm,color:i?L.rgb(1,1,1):L.rgb(0,0,0),borderColor:L.rgb(0,0,0),borderWidth:.6});for(let i=0;i<3;i++)put(13+i*20,20.3,String(+(i*20/k).toFixed(1)),7);put(57,17,'m',7);
+ const map={sc,ox,oy,ph:PH,rooms:Object.fromEntries(rs.map(r=>[r.id,{f:at[r.id].f,x:at[r.id].x,y:at[r.id].y,P:at[r.id].P}])),root:root(c.rooms||[])?.id||''};return{data:await doc.save(),map}}
+/* photo dots stay with their room when the plan is drawn again: a dot is tied to the room it lies in or beside, else to the first room */
+export function carry(points,was,now){if(!was||!now)return;const K=200/25.4;for(const p of points){const m=[p.x/K,was.ph-p.y/K],w=[(m[0]-was.ox)*was.sc/1000,(m[1]-was.oy)*was.sc/1000];let id='',d=.45;
+  for(const[k,a]of Object.entries(was.rooms)){const l=local(a,w);if(within(l,a.P)){id=k;break}const g=away(l,a.P);if(g<d){d=g;id=k}}
+  if(!now.rooms[id])id=now.rooms[was.root]?was.root:Object.keys(now.rooms).find(k=>was.rooms[k])||'';const a=was.rooms[id],b=now.rooms[id],q=a&&b?world(b,local(a,w)):w;
+  p.x=(now.ox+q[0]*1000/now.sc)*K;p.y=(now.ph-(now.oy+q[1]*1000/now.sc))*K;if(a&&b&&p.ang!=null)p.ang-=b.f-a.f;if(p.r)p.r*=was.sc/now.sc}}
