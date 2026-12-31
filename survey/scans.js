@@ -37,6 +37,8 @@ export function layout(c){const L=(c.rooms||[]).filter(r=>r.scan),at={},r0=root(
   if(!r.join.free&&!(q.read.a&&m.read.a)){const side=(sh1,P,k)=>sh1.E.filter(z=>z.L>.5&&dot(rot(z.n,P.f),along)*k>.99).map(z=>dot(add(rot(z.O,P.f),[P.x,P.y]),along)),near=[];
    for(const k of[1,-1]){let b=null;for(const u of side(T,A,k))for(const v of side(me,B,k))if(Math.abs(u-v)<.13&&(b==null||Math.abs(u-v)<Math.abs(b)))b=u-v;if(b!=null)near.push(b)}
    if(near.length){const g=near.reduce((a,b)=>a+b)/near.length;B.x+=along[0]*g;B.y+=along[1]*g;B.moved=g}}
+  // moved by hand: kept in the axes of the room it joins, so it still holds when the plan is turned
+  {const N=r.join.n||[0,0],v=rot(N,A.f);B.x+=v[0];B.y+=v[1];B.t=Math.max(.02,(nn(r.join.t)??.1)+dot(v,nT));B.at=[w(e.O),w(add(e.O,e.d,e.L))]}
   // one opening for both rooms, from the side where its width was measured
   const put=(from,P,F,to,R2,G)=>{const v=[from.a,from.b].map(z=>dot(sub(rot(sub(add(rot(add(F.O,F.d,z),P.f),[P.x,P.y]),[R2.x,R2.y]),-R2.f),G.O),G.d)).sort((a,b)=>a-b);to.a=Math.max(0,v[0]);to.b=Math.min(G.L,v[1])};if(m.read.w&&!q.read.w)put(m,B,g,q,A,e);else put(q,A,e,m,B,g);go=true}}
  for(const id in at)Object.assign(at[id],{P:sh.get(id).P,sh:sh.get(id)});
@@ -58,7 +60,7 @@ export async function plan(c,title,PDFLib){const L=PDFLib,{at,left,over}=layout(
  const line=(a,b,w=.6,s='#000000',dash)=>{const p=Q(a),q=Q(b);pg.drawLine({start:{x:p[0],y:p[1]},end:{x:q[0],y:q[1]},thickness:w,color:col(s),...(dash?{dashArray:dash}:{})})};
  const text=(p,t,z=8,b=false,r=0,s='#000000',bg=false)=>{t=clean(t);const f=b?B:F,w=f.widthOfTextAtSize(t,z),q=Q(p),C=Math.cos(r*Math.PI/180),S=Math.sin(r*Math.PI/180),A=(x,y)=>({x:q[0]+x*C-y*S,y:q[1]+x*S+y*C});if(bg)pg.drawRectangle({...A(-w/2-1.3,-z*.36-.8),width:w+2.6,height:z+.6,rotate:L.degrees(r),color:L.rgb(1,1,1)});pg.drawText(t,{...A(-w/2,-z*.34),size:z,font:f,rotate:L.degrees(r),color:col(s)})};
  for(const r of rs)poly(grow(at[r.id].P,out).map(p=>world(at[r.id],p)),null,2.4);for(const r of rs)poly(grow(at[r.id].P,out).map(p=>world(at[r.id],p)),'#b9c4d4');
- const used=new Map();for(const r of rs)if(r.join?.to&&at[r.join.to]){const t=nn(r.join.t)??.1;used.set(r.join.door,t);used.set(r.join.toDoor,t)}
+ const used=new Map();for(const r of rs)if(r.join?.to&&at[r.join.to]){const t=at[r.id].t??nn(r.join.t)??.1;used.set(r.join.door,t);used.set(r.join.toDoor,t)}
  const each=f=>{for(const r of rs){const a=at[r.id],s=a.sh;for(const q of s.ops)f(q,(x,t)=>{const e=s.E[q.i];return world(a,add(add(e.O,e.d,x),e.n,t))},used.get(q.id)??out,r)}};
  each((q,N,t)=>poly([N(q.a,0),N(q.b,0),N(q.b,t),N(q.a,t)],'#ffffff',.8));
  for(const r of rs)poly(at[r.id].P.map(p=>world(at[r.id],p)),'#ffffff',1.1);
