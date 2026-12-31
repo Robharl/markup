@@ -311,7 +311,7 @@ const grow=t=>{t.style.height='auto';if(t.scrollHeight)t.style.height=t.scrollHe
 function fillDim(){const p=pins.get(openId),L=$('dpl');if(!p)return;const a=p.mp||[];$('bDimP').textContent=a.length?'Add more dim photos':'Add dim photos';
  $('dph').textContent=a.length?a.length+' dim photo'+(a.length>1?'s':'')+' for this view':'';
  L.replaceChildren(...a.map(m=>{const r=document.createElement('div'),im=new Image(),box=document.createElement('div'),h=document.createElement('b'),t=document.createElement('textarea'),v=document.createElement('textarea'),x=document.createElement('button');r.className='dpr';r.dataset.id=m.id;
-  im.loading='lazy';im.alt='Dim photo M'+m.n;if(m.local)im.src=m.local;im.onclick=()=>r.classList.toggle('big');h.textContent='M'+m.n;
+  im.loading='lazy';im.alt='Dim photo M'+m.n;if(m.local)im.src=m.local;im.onclick=()=>dimView(p,m.id);h.textContent='M'+m.n;
   t.value=m.t||'';t.placeholder='What is measured';t.rows=v.rows=1;v.setAttribute('autocorrect','off');v.spellcheck=false;t.className='what';v.value=m.v||'';v.placeholder='Readings (optional)';v.className='val';
   t.oninput=()=>{m.t=t.value;grow(t);later(p)};v.oninput=()=>{m.v=v.value.replace(/(\d),(?=\d)/g,'$1.');grow(v);later(p)};v.onblur=()=>{v.value=m.v||''};t.readOnly=v.readOnly=!!S.readonly;
   x.textContent='Remove';x.className='danger';let arm=0;x.onclick=()=>{if(!arm){x.textContent='Sure? Tap again';arm=setTimeout(()=>{arm=0;x.textContent='Remove'},3000);return}clearTimeout(arm);dropQueued(p.id+'|'+m.id);p.mp=p.mp.filter(q=>q!==m);persist(p);fillDim()};
@@ -322,6 +322,39 @@ $('dfile').addEventListener('change',async e=>{const fs=[...e.target.files];e.ta
    p.mp??=[];p.mpNext=Math.max(p.mpNext||1,...p.mp.map(m=>m.n+1));p.mp.push({id,n:p.mpNext++,t:'',v:'',local:localUrl(k,blob)});ok++;persist(p);if(openId===p.id)fillDim()}
   catch(err){tell('NOT SAVED, stopped after '+ok+' of '+fs.length+': '+((err&&(err.message||err.code))||'error'));return}}
  tell(ok+' added. '+p.mp.length+' dim photo'+(p.mp.length>1?'s':'')+' for this view');navigator.storage?.persist?.()});
+// a dim photo full screen: pinch, drag, double tap or mouse wheel to zoom; < and > go through the group. Works in the phone app and in the laptop viewer
+let DV=null;
+function dimView(p,id){
+ if(!DV){const el=(t,css,txt)=>{const e=document.createElement(t);e.style.cssText=css;if(txt)e.textContent=txt;return e},B='min-width:52px;min-height:46px;border:0;border-radius:10px;background:#36435a;color:#fff;font:bold 17px Arial;padding:0 14px;flex:none;touch-action:manipulation';
+  const o=el('div','position:fixed;inset:0;z-index:36;background:#111;display:none;flex-direction:column;-webkit-user-select:none;user-select:none'),bar=el('div','display:flex;gap:8px;align-items:center;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;background:#1c2430'),cap=el('div','flex:1;min-width:0;color:#fff;font:15px/1.3 Arial;max-height:60px;overflow:hidden'),
+   st=el('div','flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:grab'),im=el('img','position:absolute;max-width:none;max-height:none;pointer-events:none;-webkit-touch-callout:none'),msg=el('div','position:absolute;left:0;right:0;top:45%;text-align:center;color:#fff;font:16px Arial'),prev=el('button',B,'<'),next=el('button',B,'>'),done=el('button',B,'Done');
+  o.id='dv';cap.id='dvcap';st.id='dvst';im.id='dvim';prev.id='dvprev';next.id='dvnext';done.id='dvdone';im.draggable=false;prev.setAttribute('aria-label','Previous dim photo');next.setAttribute('aria-label','Next dim photo');
+  bar.append(prev,next,cap,done);st.append(im,msg);o.append(bar,st);document.body.append(o);
+  const P=new Map();DV={o,cap,st,im,msg,prev,next,s:0,x:0,y:0,f:0,P,tap:null};
+  const at=e=>{const r=st.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+  const pair=()=>{const[a,b]=[...P.values()];return{x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1}};
+  st.onpointerdown=e=>{if(e.button)return;e.preventDefault();try{st.setPointerCapture(e.pointerId)}catch(_){}const q=at(e);if(P.size>1)P.clear();P.set(e.pointerId,q);DV.tap=P.size===1?{...q,t:Date.now()}:null};
+  st.onpointermove=e=>{if(!P.has(e.pointerId))return;const q=at(e),two=P.size===2,a=two&&pair(),old=P.get(e.pointerId);P.set(e.pointerId,q);
+   if(two){const b=pair();DV.x+=b.x-a.x;DV.y+=b.y-a.y;dvZoom(b.x,b.y,b.d/a.d)}else{DV.x+=q.x-old.x;DV.y+=q.y-old.y;dvDraw()}if(DV.tap&&Math.hypot(q.x-DV.tap.x,q.y-DV.tap.y)>10)DV.tap=null};
+  const up=e=>{if(!P.delete(e.pointerId)||e.type!=='pointerup')return;const t=DV.tap,l=DV.last;DV.tap=null;DV.last=null;if(!t||Date.now()-t.t>350)return;
+   if(l&&Date.now()-l.t<400&&Math.hypot(l.x-t.x,l.y-t.y)<40){if(DV.s>DV.f*1.05)dvFit();else dvZoom(t.x,t.y,3)}else DV.last={x:t.x,y:t.y,t:Date.now()}};
+  st.onpointerup=st.onpointercancel=up;st.addEventListener('wheel',e=>{e.preventDefault();const q=at(e);dvZoom(q.x,q.y,Math.exp(-e.deltaY*.0015))},{passive:false});
+  prev.onclick=()=>dvStep(-1);next.onclick=()=>dvStep(1);done.onclick=dvClose;addEventListener('resize',()=>{if(o.style.display!=='none')dvFit()});
+  addEventListener('keydown',e=>{if(o.style.display==='none')return;if(e.key==='Escape')dvClose();else if(e.key==='ArrowLeft')dvStep(-1);else if(e.key==='ArrowRight')dvStep(1);else return;e.stopImmediatePropagation();e.preventDefault()},true)}
+ document.activeElement?.blur?.();DV.p=p;DV.id=id;DV.o.style.display='flex';dvShow()}
+function dvClose(){DV.o.style.display='none';DV.P.clear();DV.id=null;DV.im.removeAttribute('src');if(DV.big){URL.revokeObjectURL(DV.big);DV.big=null}}
+function dvStep(k){const a=DV.p.mp||[],i=a.findIndex(m=>m.id===DV.id)+k;if(a[i]){DV.id=a[i].id;dvShow()}}
+function dvFit(){const r=DV.st.getBoundingClientRect();if(!DV.w)return;DV.f=DV.s=Math.min(r.width/DV.w,r.height/DV.h);DV.x=DV.y=0;dvDraw()}
+function dvZoom(x,y,k){if(!DV.w)return;const s=Math.min(Math.max(DV.s*k,DV.f),DV.f*12);k=s/DV.s;DV.x=x-(x-DV.x)*k;DV.y=y-(y-DV.y)*k;DV.s=s;dvDraw()}
+function dvDraw(){if(!DV.w)return;const r=DV.st.getBoundingClientRect(),w=DV.w*DV.s,h=DV.h*DV.s,keep=(v,a,b)=>b<=a?(a-b)/2:Math.min(0,Math.max(a-b,v));DV.x=keep(DV.x,r.width,w);DV.y=keep(DV.y,r.height,h);   // the photo never slides off the screen
+ Object.assign(DV.im.style,{width:w+'px',height:h+'px',left:DV.x+'px',top:DV.y+'px'})}
+async function dvShow(){const p=DV.p,id=DV.id,a=p.mp||[],i=a.findIndex(m=>m.id===id),m=a[i];if(!m)return dvClose();DV.cap.textContent='M'+m.n+' ('+(i+1)+' of '+a.length+')'+(m.t?': '+m.t:'')+(m.v?' = '+m.v:'');
+ DV.prev.style.opacity=i?1:.35;DV.next.style.opacity=i<a.length-1?1:.35;DV.w=0;DV.P.clear();DV.last=null;DV.im.style.width='0';if(DV.big){URL.revokeObjectURL(DV.big);DV.big=null}
+ const load=u=>new Promise((ok,no)=>{const q=new Image();q.onload=()=>ok(q);q.onerror=no;q.src=u}),here=()=>DV.id===id;DV.msg.textContent='Loading...';
+ try{const q=await load(m.local);if(!here())return;DV.msg.textContent='';DV.w=q.naturalWidth;DV.h=q.naturalHeight;DV.im.src=m.local;dvFit()}catch(_){if(here())DV.msg.textContent='This photo could not be opened.';return}
+ // then the full size original, if it is kept here: sharper when zoomed in
+ let u=null;try{const r=await S.get?.('blob',okey(p.id+'|'+id));if(!r?.blob||!here())return;u=URL.createObjectURL(r.blob);const q=await load(u);if(!here()||q.naturalWidth<=DV.w||Math.abs(q.naturalWidth/q.naturalHeight-DV.w/DV.h)>.02){URL.revokeObjectURL(u);return}
+  const k=DV.w/q.naturalWidth;DV.w=q.naturalWidth;DV.h=q.naturalHeight;DV.s*=k;DV.f*=k;DV.big=u;DV.im.src=u;dvDraw()}catch(_){if(u)URL.revokeObjectURL(u)}}
 // ---------- photo editor: zoom + numbered dimension lines ----------
 let showD=true,showN=true;try{const z=JSON.parse(localStorage.roofshow||'{}');if(z.d===false)showD=false;if(z.n===false)showN=false}catch(e){}
 const pe=$('pe'),pc=$('pc');let pcx=pc.getContext('2d');let pdpr=1;const EP=new Map();
