@@ -90,3 +90,23 @@ export function carry(points,was,now){if(!was||!now)return;const K=200/25.4;for(
   for(const[k,a]of Object.entries(was.rooms)){const l=local(a,w);if(within(l,a.P)){id=k;break}const g=away(l,a.P);if(g<d){d=g;id=k}}
   if(!now.rooms[id])id=now.rooms[was.root]?was.root:Object.keys(now.rooms).find(k=>was.rooms[k])||'';const a=was.rooms[id],b=now.rooms[id],q=a&&b?world(b,local(a,w)):w;
   p.x=(now.ox+q[0]*1000/now.sc)*K;p.y=(now.ph-(now.oy+q[1]*1000/now.sc))*K;if(a&&b&&p.ang!=null)p.ang-=b.f-a.f;if(p.r)p.r*=was.sc/now.sc}}
+
+// ---------- furniture, from the USDZ of the same scan ----------
+/* the text files inside a USDZ, which is a plain zip */
+async function unpack(buf){const d=new DataView(buf),u=new Uint8Array(buf),T=new TextDecoder(),out=[];let e=buf.byteLength-22;while(e>=0&&d.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw Error('The USDZ could not be read.');
+ let p=d.getUint32(e+16,true);for(let i=d.getUint16(e+10,true);i>0&&d.getUint32(p,true)===0x02014b50;i--){const how=d.getUint16(p+10,true),n=d.getUint32(p+20,true),l=d.getUint16(p+28,true),h=d.getUint32(p+42,true),name=T.decode(u.subarray(p+46,p+46+l));p+=46+l+d.getUint16(p+30,true)+d.getUint16(p+32,true);
+  if(!/\/(Model|Parametric)\/.*\.usda$/.test(name))continue;const s=h+30+d.getUint16(h+26,true)+d.getUint16(h+28,true);let b=u.subarray(s,s+n);if(how===8)b=new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());else if(how)continue;out.push([name,T.decode(b)])}return out}
+const nums=t=>(t.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/gi)||[]).map(Number);
+/* the pieces in the room's axes: corners [u, v, height above the floor], triangles, size. Null if the file is not of this scan */
+export async function furniture(rm,buf){const parts=(await unpack(buf)).map(([name,t])=>{const m=nums(/xformOp:transform = \((.*)\)/.exec(t)?.[1]||'');return{name,cat:/string Category = "([^"]*)"/.exec(t)?.[1]||'',id:/string UUID = "([^"]*)"/.exec(t)?.[1]||'',m:m.length===16?m:null,t,param:name.includes('/Parametric/')}}).filter(q=>q.m);
+ const E=edges(rm.scan.P),flat=q=>[q.m[12],-q.m[14]],walls=parts.filter(q=>q.param&&/\/Wall\d*\.usda$/.test(q.name)),pairs=rm.scan.ops.map(o=>[o,parts.find(q=>q.param&&q.id===o.id)]).filter(z=>z[1]);if(!pairs.length||!walls.length)return null;
+ // the scan's axes to the room's: turned so that a door lies along its wall, moved so that the doors and windows meet; the half turn that puts the walls on the outline wins
+ const to=pairs.map(([o])=>add(E[o.w].O,E[o.w].d,o.c)),from=pairs.map(z=>flat(z[1])),mean=L=>L.reduce((a,b)=>add(a,b),[0,0]).map(z=>z/L.length),e0=E[pairs[0][0].w].d,m0=pairs[0][1].m,f0=Math.atan2(e0[1],e0[0])-Math.atan2(-m0[2],m0[0]);let best=null;
+ for(const f of[f0,f0+Math.PI]){const a=mean(to),b=rot(mean(from),f),k=sub(a,b),X=p=>add(rot(p,f),k),g=walls.reduce((s,w)=>s+away(X(flat(w)),rm.scan.P),0)/walls.length;if(!best||g<best.g)best={X,g}}
+ if(best.g>.2)return null;const floor=Math.min(...walls.map(w=>w.m[13]-(nums(/xformOp:scale = \(([^)]*)\)/.exec(w.t)?.[1]||'')[1]||rm.scan.H)/2)),E1=edges(shape(rm).P);
+ return parts.filter(q=>!q.param&&!/\/(Walls|Floors)\//.test(q.name)&&!/^(Wall|Floor|Door|Window|Opening)$/i.test(q.cat)).map(q=>{const n=nums(/point3f\[\] points = \[(.*)\]/.exec(q.t)?.[1]||''),I=nums(/faceVertexIndices = \[(.*)\]/.exec(q.t)?.[1]||''),ct=nums(/faceVertexCounts = \[(.*)\]/.exec(q.t)?.[1]||'');if(n.length<9||!I.length)return null;
+  const T=[];let at=0;for(const c of ct){for(let i=2;i<c;i++)T.push(I[at],I[at+i-1],I[at+i]);at+=c}const V=[],lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9],m=q.m;
+  for(let i=0;i+2<n.length;i+=3){const[x,y,z]=n.slice(i,i+3);[x,y,z].forEach((c,j)=>{lo[j]=Math.min(lo[j],c);hi[j]=Math.max(hi[j],c)});const w=best.X([x*m[0]+y*m[4]+z*m[8]+m[12],-(x*m[2]+y*m[6]+z*m[10]+m[14])]);V.push([w[0],w[1],x*m[1]+y*m[5]+z*m[9]+m[13]-floor])}
+  // a piece that stands against a wall stays against it when the wall's size is corrected
+  let mv=[0,0];for(const ax of[0,1]){const s=[];E.forEach((e,i)=>{if(Math.abs(e.n[ax])<.9||Math.max(...V.map(p=>dot(sub(p,e.O),e.n)))<-.25)return;s.push(dot(sub(E1[i].O,e.O),e.n)*e.n[ax])});if(s.length)mv[ax]=s.reduce((a,b)=>a+b)/s.length}
+  return{k:q.cat||'Furniture',V:V.map(p=>[p[0]+mv[0],p[1]+mv[1],Math.max(0,p[2])]),T,w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2]}}).filter(Boolean)}
