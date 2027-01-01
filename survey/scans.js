@@ -1,6 +1,6 @@
 /* Rooms from a LiDAR scan (RoomTrace JSON): reading the file, typed corrections, joining rooms at a shared door, and the floor plan drawn from them.
    A room's outline runs clockwise seen from above (y up), so each wall goes from its left end to its right end as you face it from inside. Metres. */
-export const VER=6;   // raise when the way the plan is drawn changes, so that plans made earlier are drawn again
+export const VER=7;   // raise when the way the plan is drawn changes, so that plans made earlier are drawn again
 export const nn=t=>{const s=String(t??'').trim().replace(',','.');if(s==='')return null;const v=parseFloat(s);return isFinite(v)&&v>=0&&v<200?v:null};
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1]],add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k],dot=(a,b)=>a[0]*b[0]+a[1]*b[1],len=a=>Math.hypot(...a),rot=(a,f)=>[a[0]*Math.cos(f)-a[1]*Math.sin(f),a[0]*Math.sin(f)+a[1]*Math.cos(f)];
 export const area=P=>Math.abs(P.reduce((s,p,i)=>{const q=P[(i+1)%P.length];return s+p[0]*q[1]-q[0]*p[1]},0)/2);
@@ -21,10 +21,20 @@ export function read(text){let j;try{j=JSON.parse(text)}catch{throw Error('This 
 // ---------- typed readings go over the scanned sizes ----------
 export function shape(rm){const F=rm.fix,P=rm.scan.P.map(p=>[...p]),E0=edges(P),n=P.length;
  for(const[i,t]of Object.entries(F.L)){const L=nn(t);if(!L||!E0[i])continue;const e=edges(P)[i],k=L-e.L,end=dot(P[(+i+1)%n],e.d)-.01;for(const p of P)if(dot(p,e.d)>=end){p[0]+=e.d[0]*k;p[1]+=e.d[1]*k}}
- const E=edges(P),ops=rm.scan.ops.map((q,i)=>{const f=F.ops[q.id]||{},L0=E0[q.w].L,L=E[q.w].L,w=Math.min(nn(f.w)||q.wd,L),a0=q.c-q.wd/2,b0=L0-q.c-q.wd/2,g=(w-q.wd)/2,gap=z=>z<.2?z:z-g;
-  let a=nn(f.a);if(a==null)a=a0<=b0?gap(a0):L-gap(b0)-w;a=Math.max(0,Math.min(L-w,a));return{id:q.id,k:q.k,no:(q.k==='Door'?'D':'W')+(rm.scan.ops.slice(0,i+1).filter(z=>z.k===q.k).length),i:q.w,a,b:a+w,s:nn(f.s)??q.s,h:nn(f.h)||q.h,o:f.o||'',pass:q.pass,read:{w:!!nn(f.w),h:!!nn(f.h),s:nn(f.s)!=null,a:nn(f.a)!=null}}});
+ // mv: a wall moved outwards by so much, for a recess or step whose place was corrected
+ for(const[i,v]of Object.entries(F.mv||{})){const e=edges(P)[i],j=(+i+1)%n;if(e)for(const p of[P[i],P[j]]){p[0]+=e.n[0]*v;p[1]+=e.n[1]*v}}
+ const live=rm.scan.ops.filter(q=>!F.ops[q.id]?.off),E=edges(P),ops=live.map((q,i)=>{const f=F.ops[q.id]||{},L0=E0[q.w].L,L=E[q.w].L,w=Math.min(nn(f.w)||q.wd,L),a0=q.c-q.wd/2,b0=L0-q.c-q.wd/2,g=(w-q.wd)/2,gap=z=>z<.2?z:z-g;
+  let a=nn(f.a);if(a==null)a=a0<=b0?gap(a0):L-gap(b0)-w;a=Math.max(0,Math.min(L-w,a));return{id:q.id,k:q.k,no:(q.k==='Door'?'D':'W')+(live.slice(0,i+1).filter(z=>z.k===q.k).length),i:q.w,a,b:a+w,s:nn(f.s)??q.s,h:nn(f.h)||q.h,o:f.o||'',pass:q.pass,read:{w:!!nn(f.w),h:!!nn(f.h),s:nn(f.s)!=null,a:nn(f.a)!=null}}});
  return{P,E,ops,H:nn(F.h)||rm.scan.H,readH:!!nn(F.h)}}
-export const entry=rm=>{const D=rm.scan.ops.filter(q=>q.k==='Door');return D.find(q=>q.id===(rm.join?.door||rm.entry))||D[0]};
+/* built parts that a scan does not show: a step, a beam, a raised floor, a shower door, wall over a recess. Each is a box whose sides are
+   given from corners of the room, x and y as [corner, distance], so that it keeps its place when a size is corrected; z from the floor, 'H' = ceiling.
+   k: wall, step, floor or glass */
+export function parts(rm){if(!rm.parts?.length)return[];const s=shape(rm),v=(q,a)=>s.P[q[0]][a]+q[1];return rm.parts.map(p=>{const x=p.x.map(q=>v(q,0)).sort((a,b)=>a-b),y=p.y.map(q=>v(q,1)).sort((a,b)=>a-b);return{n:p.n,k:p.k,t:p.t||'',z0:p.z[0],z1:p.z[1]==='H'?s.H:p.z[1],top:p.z[1]==='H',P:[[x[0],y[0]],[x[1],y[0]],[x[1],y[1]],[x[0],y[1]]]}})}
+/* extra views of a room, looking along n at the line from o to e */
+export function views(rm){const s=shape(rm),pt=q=>[s.P[q[0][0]][0]+q[0][1],s.P[q[1][0]][1]+q[1][1]];return(rm.views||[]).map(w=>{const O=pt(w.o),e=pt(w.e),L=len(sub(e,O)),d=[(e[0]-O[0])/L,(e[1]-O[1])/L];return{c:w.n,what:w.what||'',L,O,d,n:[d[1],-d[0]],only:w.parts,read:!!w.read,ops:[],plain:'',thRead:false,th:0}})}
+/* corners of a part that is drawn from above: overhead is dashed */
+export const overhead=p=>p.z0>1.5;
+export const entry=rm=>{const D=rm.scan.ops.filter(q=>q.k==='Door'&&!rm.fix?.ops?.[q.id]?.off);return D.find(q=>q.id===(rm.join?.door||rm.entry))||D[0]};
 /* names as you walk in through the entry door; a room that is not four-sided numbers its walls clockwise from WD */
 export function names(rm){const n=rm.scan.P.length,e=entry(rm)?.w||0,N=[];for(let k=0;k<n;k++)N[(e+k)%n]=n===4?['WD','WL','WDO','WR'][k]:k?'W'+(k+1):'WD';return N}
 
@@ -79,6 +89,7 @@ export async function plan(c,title,PDFLib,furn=[]){const L=PDFLib,{at,left,over}
  each((q,N,t)=>poly([N(q.a,0),N(q.b,0),N(q.b,t),N(q.a,t)],'#ffffff',.8));
  for(const r of rs)poly(at[r.id].P.map(p=>world(at[r.id],p)),'#ffffff',1.1);
  for(const q of furn)for(const[a,b]of tops(q))line(a,b,.55,'#8a8f96');
+ for(const r of rs)for(const q of parts(r)){const W=q.P.map(p=>world(at[r.id],p));W.forEach((p,i)=>line(p,W[(i+1)%4],q.k==='glass'?.9:.55,q.k==='glass'?'#3d7ea6':'#333333',overhead(q)?[2,1.6]:undefined))}
  each((q,N,t,r)=>{if(q.k==='Window'){for(const e of[.42,.58])line(N(q.a,t*e),N(q.b,t*e));return}line(N(q.a,0),N(q.b,0),1.4,'#ffffff');const w=q.b-q.a,o=q.o;
   if(o[0]==='i'||o[0]==='o'){const d=o[0]==='i'?-1:1,t0=d>0?t:0,h=o[1]==='l'?q.a:q.b,e=o[1]==='l'?1:-1;line(N(h,t0),N(h,t0+d*w),1.3);let p=null;for(let i=0;i<=20;i++){const g=Math.PI/2*i/20,m=N(h+e*w*Math.sin(g),t0+d*w*Math.cos(g));if(p)line(p,m,.5);p=m}}
   else if(o[0]==='s'){const d=o==='sl'?-1:1;poly([N(q.a,-.03),N(q.b,-.03),N(q.b,-.07),N(q.a,-.07)],'#ffffff',.7);line(N(d<0?q.a:q.b,-.05),N((d<0?q.a:q.b)+d*w,-.05),.5,'#666666',[2,2])}});
