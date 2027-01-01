@@ -29,18 +29,23 @@ export const entry=rm=>{const D=rm.scan.ops.filter(q=>q.k==='Door');return D.fin
 export function names(rm){const n=rm.scan.P.length,e=entry(rm)?.w||0,N=[];for(let k=0;k<n;k++)N[(e+k)%n]=n===4?['WD','WL','WDO','WR'][k]:k?'W'+(k+1):'WD';return N}
 
 // ---------- where each room lies ----------
+/* a room joins another at a shared door {to, toDoor, door}, or back to back against a wall {to, toWall, wall, al, off}:
+   al 'a' or 'b' = in line with the start or end of the other wall, else off = how far along it this room begins. t = thickness of the wall between */
+export const byWall=j=>!!j?.to&&j.wall!=null&&j.toWall!=null;
+export const tj=j=>nn(j?.t)??(byWall(j)?.25:.1);
 export const root=L=>L.find(r=>r.scan&&!r.join?.to)||L.find(r=>r.scan);
 export function layout(c){const L=(c.rooms||[]).filter(r=>r.scan),at={},r0=root(L);if(!r0)return{at,left:[]};const sh=new Map(L.map(r=>[r.id,shape(r)]));at[r0.id]={f:(c.scanTurn||0)*Math.PI/2,x:0,y:0};
- for(let go=true;go;){go=false;for(const r of L){if(at[r.id]||!r.join?.to||!at[r.join.to])continue;const T=sh.get(r.join.to),A=at[r.join.to],q=T?.ops.find(z=>z.id===r.join.toDoor),me=sh.get(r.id),m=me.ops.find(z=>z.id===r.join.door);if(!q||!m)continue;
-  const e=T.E[q.i],w=p=>add(rot(p,A.f),[A.x,A.y]),nT=rot(e.n,A.f),C=add(w(add(e.O,e.d,(q.a+q.b)/2)),nT,nn(r.join.t)??.1),g=me.E[m.i];let f=Math.atan2(-nT[1],-nT[0])-Math.atan2(g.n[1],g.n[0]);const s=rot(add(g.O,g.d,(m.a+m.b)/2),f),B=at[r.id]={f,x:C[0]-s[0],y:C[1]-s[1],moved:0},along=rot(e.d,A.f);
+ for(let go=true;go;){go=false;for(const r of L){if(at[r.id]||!r.join?.to||!at[r.join.to])continue;const T=sh.get(r.join.to),A=at[r.join.to],me=sh.get(r.id),J=r.join,wl=byWall(J);let q=T?.ops.find(z=>z.id===J.toDoor),m=me.ops.find(z=>z.id===J.door);
+  if(wl){const e=T.E[J.toWall],g=me.E[J.wall];if(!e||!g)continue;const s0=J.al==='a'?0:J.al==='b'?e.L-g.L:Number(J.off)||0;q={i:J.toWall,a:s0,b:s0+g.L,read:{}};m={i:J.wall,a:0,b:g.L,read:{}}}if(!q||!m)continue;
+  const e=T.E[q.i],w=p=>add(rot(p,A.f),[A.x,A.y]),nT=rot(e.n,A.f),C=add(w(add(e.O,e.d,(q.a+q.b)/2)),nT,tj(J)),g=me.E[m.i];let f=Math.atan2(-nT[1],-nT[0])-Math.atan2(g.n[1],g.n[0]);const s=rot(add(g.O,g.d,(m.a+m.b)/2),f),B=at[r.id]={f,x:C[0]-s[0],y:C[1]-s[1],moved:0},along=rot(e.d,A.f);
   // two scans rarely agree on where a door is (about 5 cm), so end walls that nearly line up are lined up, unless the door was measured in both rooms or the user says no
-  if(!r.join.free&&!(q.read.a&&m.read.a)){const side=(sh1,P,k)=>sh1.E.filter(z=>z.L>.5&&dot(rot(z.n,P.f),along)*k>.99).map(z=>dot(add(rot(z.O,P.f),[P.x,P.y]),along)),near=[];
+  if(!wl&&!r.join.free&&!(q.read.a&&m.read.a)){const side=(sh1,P,k)=>sh1.E.filter(z=>z.L>.5&&dot(rot(z.n,P.f),along)*k>.99).map(z=>dot(add(rot(z.O,P.f),[P.x,P.y]),along)),near=[];
    for(const k of[1,-1]){let b=null;for(const u of side(T,A,k))for(const v of side(me,B,k))if(Math.abs(u-v)<.13&&(b==null||Math.abs(u-v)<Math.abs(b)))b=u-v;if(b!=null)near.push(b)}
    if(near.length){const g=near.reduce((a,b)=>a+b)/near.length;B.x+=along[0]*g;B.y+=along[1]*g;B.moved=g}}
   // moved by hand: kept in the axes of the room it joins, so it still holds when the plan is turned
-  {const N=r.join.n||[0,0],v=rot(N,A.f);B.x+=v[0];B.y+=v[1];B.t=Math.max(.02,(nn(r.join.t)??.1)+dot(v,nT));B.at=[w(e.O),w(add(e.O,e.d,e.L))]}
+  {const N=r.join.n||[0,0],v=rot(N,A.f);B.x+=v[0];B.y+=v[1];B.t=Math.max(.02,tj(J)+dot(v,nT));B.at=[w(e.O),w(add(e.O,e.d,e.L))]}
   // one opening for both rooms, from the side where its width was measured
-  const put=(from,P,F,to,R2,G)=>{const v=[from.a,from.b].map(z=>dot(sub(rot(sub(add(rot(add(F.O,F.d,z),P.f),[P.x,P.y]),[R2.x,R2.y]),-R2.f),G.O),G.d)).sort((a,b)=>a-b);to.a=Math.max(0,v[0]);to.b=Math.min(G.L,v[1])};if(m.read.w&&!q.read.w)put(m,B,g,q,A,e);else put(q,A,e,m,B,g);go=true}}
+  const put=(from,P,F,to,R2,G)=>{const v=[from.a,from.b].map(z=>dot(sub(rot(sub(add(rot(add(F.O,F.d,z),P.f),[P.x,P.y]),[R2.x,R2.y]),-R2.f),G.O),G.d)).sort((a,b)=>a-b);to.a=Math.max(0,v[0]);to.b=Math.min(G.L,v[1])};if(wl);else if(m.read.w&&!q.read.w)put(m,B,g,q,A,e);else put(q,A,e,m,B,g);go=true}}
  for(const id in at)Object.assign(at[id],{P:sh.get(id).P,sh:sh.get(id)});
  const inside=[];const ids=Object.keys(at),box=id=>{const W=at[id].P.map(p=>world(at[id],p));return[Math.min(...W.map(p=>p[0])),Math.min(...W.map(p=>p[1])),Math.max(...W.map(p=>p[0])),Math.max(...W.map(p=>p[1]))]};
  for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++){const a=box(ids[i]),b=box(ids[j]),x=Math.min(a[2],b[2])-Math.max(a[0],b[0]),y=Math.min(a[3],b[3])-Math.max(a[1],b[1]);if(x>.08&&y>.08&&at[ids[i]].P.length===4&&at[ids[j]].P.length===4)inside.push([ids[i],ids[j],Math.min(x,y)])}
@@ -58,7 +63,7 @@ export function behind(c,at){const L=(c.rooms||[]).filter(r=>at[r.id]),W=new Map
  const xs=[...new Set([0,e.L,...others.flatMap(z=>[z.a,z.b])].map(x=>Math.max(0,Math.min(e.L,x))))].sort((x,y)=>x-y).filter((x,j,t)=>!j||x-t[j-1]>.02||x===e.L),parts=[];
  for(let j=1;j<xs.length;j++){const m=(xs[j-1]+xs[j])/2,z=others.filter(z=>z.a<=m&&z.b>=m).sort((p,q)=>p.g-q.g)[0],t=z?Math.max(.02,z.g):T[i],l=parts.at(-1);if(l&&l.inner===!!z&&Math.abs(l.t-t)<.004)l.b=xs[j];else parts.push({a:l?l.b:0,b:xs[j],t,inner:!!z})}return parts})]}))}
 /* the join whose door is in wall i of this room, seen from either side */
-export const joinAt=(c,rm,i)=>{const w=id=>rm.scan.ops.find(o=>o.id===id)?.w;return rm.join?.to&&rm.join.door&&w(rm.join.door)===i?rm:(c.rooms||[]).find(x=>x.join?.to===rm.id&&x.join.door&&w(x.join.toDoor)===i)||null};
+export const joinAt=(c,rm,i)=>{const w=id=>rm.scan.ops.find(o=>o.id===id)?.w;return rm.join?.to&&(byWall(rm.join)?rm.join.wall===i:rm.join.door&&w(rm.join.door)===i)?rm:(c.rooms||[]).find(x=>x.join?.to===rm.id&&(byWall(x.join)?x.join.toWall===i:x.join.door&&w(x.join.toDoor)===i))||null};
 
 // ---------- the floor plan: upright A4 at 1:50 if it fits, because that fills a phone screen best; else A3, else a smaller scale ----------
 const SHEETS=[[50,'A4',210,297],[50,'A3',297,420],[50,'A3',420,297],[100,'A3',297,420],[100,'A3',420,297],[200,'A3',420,297],[500,'A3',420,297],[1000,'A3',420,297]];
@@ -69,7 +74,7 @@ export async function plan(c,title,PDFLib,furn=[]){const L=PDFLib,{at,left,over}
  const line=(a,b,w=.6,s='#000000',dash)=>{const p=Q(a),q=Q(b);pg.drawLine({start:{x:p[0],y:p[1]},end:{x:q[0],y:q[1]},thickness:w,color:col(s),...(dash?{dashArray:dash}:{})})};
  const text=(p,t,z=8,b=false,r=0,s='#000000',bg=false)=>{t=clean(t);const f=b?B:F,w=f.widthOfTextAtSize(t,z),q=Q(p),C=Math.cos(r*Math.PI/180),S=Math.sin(r*Math.PI/180),A=(x,y)=>({x:q[0]+x*C-y*S,y:q[1]+x*S+y*C});if(bg)pg.drawRectangle({...A(-w/2-1.3,-z*.36-.8),width:w+2.6,height:z+.6,rotate:L.degrees(r),color:L.rgb(1,1,1)});pg.drawText(t,{...A(-w/2,-z*.34),size:z,font:f,rotate:L.degrees(r),color:col(s)})};
  for(const r of rs)poly(grow(at[r.id].P,thick(c,r)).map(p=>world(at[r.id],p)),null,2.4);for(const r of rs)poly(grow(at[r.id].P,thick(c,r)).map(p=>world(at[r.id],p)),'#b9c4d4');
- const used=new Map();for(const r of rs)if(r.join?.to&&at[r.join.to]){const t=at[r.id].t??nn(r.join.t)??.1;used.set(r.join.door,t);used.set(r.join.toDoor,t)}
+ const used=new Map();for(const r of rs)if(r.join?.to&&at[r.join.to]){const t=at[r.id].t??tj(r.join);used.set(r.join.door,t);used.set(r.join.toDoor,t)}
  const each=f=>{for(const r of rs){const a=at[r.id],s=a.sh;for(const q of s.ops)f(q,(x,t)=>{const e=s.E[q.i];return world(a,add(add(e.O,e.d,x),e.n,t))},used.get(q.id)??thick(c,r)[q.i],r)}};
  each((q,N,t)=>poly([N(q.a,0),N(q.b,0),N(q.b,t),N(q.a,t)],'#ffffff',.8));
  for(const r of rs)poly(at[r.id].P.map(p=>world(at[r.id],p)),'#ffffff',1.1);
