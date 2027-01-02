@@ -50,6 +50,7 @@ export async function open(c,w,h){
 export function shut(){if(!cur)return;if(ed)peClose();if(C)cClose();if(openId)closeSheet();sel.clear();setMode('pan')}
 export const openPoint=id=>{const p=pins.get(id);if(!p)return;if(ed)peClose();if(C)cClose();const r=S.rect();scale=Math.max(scale,.35);ox=r.left+r.width*.35-p.x*scale;oy=r.top+r.height/2-p.y*scale;draw();openSheet(id)};
 export function start(){setMode('add');countMsg()}
+export const now=()=>pins.get(openId);
 export const list=()=>[...pins.values()].sort((a,b)=>a.n-b.n), col=p=>hasVid(p)?'#1c7ed6':(p.dims&&p.dims.length)?'#7b3fe4':isBlank(p)?'#808080':noPic(p)?'#e07b00':'#1aa34a';
 export {hasVid,clipText,plain,original,working,rOf,exifLine};
 /* points made in Survey 1 and 2: first photo becomes the point's photo, the others its detail photos */
@@ -240,7 +241,7 @@ function fillPhoto(){
  const p=pins.get(openId);if(!p)return;const im=$('ph');
  const u=(p.local||'');
  if(u){if(im.getAttribute('src')!==u)im.src=u;im.style.display='block'}else{im.removeAttribute('src');im.style.display='none'}
- $('bRmPhoto').style.display=u?'inline-block':'none';$('bComp').style.display=u?'inline-block':'none';{const n=(p.kids||[]).length,m=(p.kids||[]).filter(k=>k.st==='unplaced').length;$('bComp').textContent='Detail photos'+(n?' ('+n+(m?', '+m+' not placed':'')+')':'')}$('bEdit').style.display=u?'inline-block':'none';
+ if($('bElev'))$('bElev').hidden=!(u&&cur.scanPlan);$('bRmPhoto').style.display=u?'inline-block':'none';$('bComp').style.display=u?'inline-block':'none';{const n=(p.kids||[]).length,m=(p.kids||[]).filter(k=>k.st==='unplaced').length;$('bComp').textContent='Detail photos'+(n?' ('+n+(m?', '+m+' not placed':'')+')':'')}$('bEdit').style.display=u?'inline-block':'none';
  $('exl').textContent=u?exifLine(p.exif):'';$('lensSel').value=p.lens||'';$('lensSel').parentNode.style.display=u?'flex':'none';
 }
 const editText=p=>{const c=(n,w)=>n?[n+' '+w+(n>1?'s':'')]:[],a=[...c((p.dims||[]).length,'dim'),...c((p.quads||[]).length,'quad'),...c((p.notes||[]).length,'note')];$('bEdit').textContent='Zoom / dimension lines'+(a.length?' ('+a.join(', ')+')':'')};

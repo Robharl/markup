@@ -19,7 +19,7 @@ button.on{background:#e0322b}button:disabled{opacity:.4}
 footer{flex-direction:column;align-items:stretch}footer .row{margin:0}footer button{flex:1;padding:0;font-size:14px}
 #title{flex:1;min-width:0}#scale{font-size:15px;padding:0 12px}#scale.warn{color:#ffc861}
 #ctx{position:absolute;right:12px;left:12px;bottom:12px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;pointer-events:none}#wid{display:flex;align-items:center;width:100%;pointer-events:auto;background:#1c2430;border-radius:10px;box-shadow:0 1px 6px #0006}#wid[hidden]{display:none}#wid span{flex:1;text-align:center;font-size:15px}#wid button{min-width:64px;font-size:24px;box-shadow:none}#ctx button{pointer-events:auto;min-height:50px;font-size:15px;box-shadow:0 1px 6px #0006}
-#ctx button[hidden]{display:none}#b3D[hidden],#bOut[hidden],#bFurn[hidden]{display:none!important}#done{background:#1f8a4c;min-width:110px}#del{background:#b3261e}
+#ctx button[hidden]{display:none}#bElev[hidden],#b3D[hidden],#bOut[hidden],#bFurn[hidden]{display:none!important}#done{background:#1f8a4c;min-width:110px}#del{background:#b3261e}
 #sty{position:absolute;left:0;right:0;bottom:0;background:#1c2430;padding:12px 14px;display:none;z-index:1;border-radius:14px 14px 0 0}#sty.show{display:block}
 #sty label{display:block;font-size:14px;margin:6px 0 0}#sty input{width:100%;height:40px;margin:0;touch-action:none}
 #sw{display:flex;gap:6px;margin:10px 0}#sw button{flex:1;padding:0;min-height:42px;border:3px solid #0000}#sw button.on{border-color:#fff}
@@ -126,6 +126,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
   <button id="bRmPhoto">Remove photo</button>
   <button id="bEdit">Zoom / dimension lines</button>
   <button id="bComp">Detail photos</button>
+  <button id="bElev" hidden>Elevation from this photo</button>
   <span id="up" style="font-size:13px;color:#555"></span>
  </div>
  <div class="row"><button id="bDimP">Add dim photos</button><input id="dfile" type="file" accept="image/*" multiple style="display:none"><span id="dph" style="font-size:14px;color:#555"></span></div>
@@ -142,9 +143,10 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 <script type="module">
 import * as Pts from './points.js';
 import * as Rooms from './rooms.js';
+import * as Photo from './photo.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 66', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 67', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -444,7 +446,9 @@ let sz1=null;function sizeTap(X,Y){if(!cur?.scanPlan||!page||!cur.scanMap)return
   if(again&&a.h){sz1=null;show(a.h);return true}   // the first tap says which size: the second may land a little beside it
   const h=find();sz1=h?{t,X,Y,h}:null;if(!h)return false;msg(h.k==='op'?'Double tap to change this door or window.':h.k==='room'?'Double tap to change the name or ceiling height.':'Double tap to correct this size.');return true}
 const keepView=async f=>{const o={...v},w=W,h=H;await f();if(page&&W===w&&H===h){Object.assign(v,o);draw();sharpen()}};
-Rooms.init({cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
+Photo.init({cur:()=>cur,save,points:()=>Pts.list(),blob:id=>Pts.working(id)});
+$('bElev').onclick=()=>{const p=Pts.now();if(p)Photo.fromPoint(p,()=>{})};
+Rooms.init({photo:(k,done)=>Photo.choose(k,done),cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
 $('bFurn').onclick=async()=>{const b=$('bFurn');if(!page||b.disabled)return;b.disabled=true;try{await Rooms.flipFurn();msg(cur.noFurn?'Furniture hidden on the plan and the room sheets.':'Furniture shown.')}catch(x){msg('The plan could not be drawn: '+(x?.message||x))}b.disabled=false;copyState()};
 $('bOut').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.elevations()}};
 $('b3D').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.whole3()}};
