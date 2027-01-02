@@ -5,6 +5,7 @@ import * as Scan from './scans.js';
 // key: name, width, depth, height, height of the underside, group, colour key, stands free (does not turn to a wall)
 export const KINDS={
  bed1:['Single bed',.92,1.88,.55,0,'Bedroom','Bed'],bed34:['Three-quarter bed',1.07,1.88,.55,0,'Bedroom','Bed'],bed2:['Double bed',1.37,1.88,.55,0,'Bedroom','Bed'],bedq:['Queen bed',1.52,1.88,.55,0,'Bedroom','Bed'],bedk:['King bed',1.83,1.88,.55,0,'Bedroom','Bed'],
+ bunk:['Bunk bed',1.98,.97,1.65,0,'Bedroom','Bed'],
  side:['Bedside table',.45,.40,.55,0,'Bedroom','Storage'],ward:['Wardrobe',1.20,.60,2.10,0,'Bedroom','Storage'],chest:['Chest of drawers',.90,.45,.90,0,'Bedroom','Storage'],
  sofa2:['Sofa, 2 seats',1.60,.90,.80,0,'Living','Sofa'],sofa3:['Sofa, 3 seats',2.10,.90,.80,0,'Living','Sofa'],arm:['Armchair',.85,.85,.80,0,'Living','Sofa'],coffee:['Coffee table',1.10,.60,.42,0,'Living','Table',1],tvu:['TV unit',1.50,.42,.50,0,'Living','Storage'],tv:['Television on the wall',1.23,.08,.71,1.00,'Living','Television'],book:['Bookcase',.90,.30,1.90,0,'Living','Storage'],
  tab4:['Table, 4 places',1.20,.80,.75,0,'Dining and work','Table',1],tab6:['Table, 6 places',1.80,.90,.75,0,'Dining and work','Table',1],tabr:['Round table',1.10,1.10,.75,0,'Dining and work','Table',1],chair:['Chair',.45,.50,.88,0,'Dining and work','Chair',1],desk:['Desk',1.40,.70,.74,0,'Dining and work','Table'],
@@ -18,6 +19,12 @@ const ring=(cx,cy,rx,ry,n=16)=>Array.from({length:n},(_,i)=>{const t=(i+.5)*2*Ma
 /* the blocks of a piece, [outline, from, to], and the extra lines on the plan, about its middle */
 function build(q){const{w,d,h,z}=size(q),X=w/2,Y=d/2,B=[],L=[],b=(x0,x1,y0,y1,z0,z1)=>B.push([rect(x0,x1,y0,y1),z0,z1]),line=(...p)=>L.push(p),loop=P=>P.forEach((p,i)=>L.push([p,P[(i+1)%P.length]])),legs=(t,top)=>{for(const sx of[-1,1])for(const sy of[-1,1])b(sx<0?-X:X-t,sx<0?-X+t:X,sy<0?-Y:Y-t,sy<0?-Y+t:Y,0,top)},k=q.k;let out=rect(-X,X,-Y,Y);
  if(/^bed/.test(k)){b(-X,X,-Y,Y-.05,.1,h);b(-X,X,Y-.05,Y,0,h+.45);const two=w>1.2,pw=Math.min(.7,(w-.1)/(two?2:1)-.06);for(const c of two?[-w/4,w/4]:[0]){b(c-pw/2,c+pw/2,Y-.5,Y-.1,h,h+.1);loop(rect(c-pw/2,c+pw/2,Y-.5,Y-.1))}line([-X,Y-.62],[X,Y-.62])}
+ else if(k==='bunk'){const t=.06,m=.18,lo=Math.min(.45,h*.3),up=Math.max(lo+.5,h-.3),L0=X-t-.45;for(const sx of[-1,1])for(const sy of[-1,1])b(sx<0?-X:X-t,sx<0?-X+t:X,sy<0?-Y:Y-t,sy<0?-Y+t:Y,0,h);
+  // two beds one above the other, a pillow on each at the left end, rails round the upper one with a gap for the ladder at the right
+  for(const z1 of[lo,up]){b(-X+t,X-t,-Y+.02,Y-.02,z1-m,z1);b(-X+t+.04,-X+t+.42,-Y+.14,Y-.14,z1,z1+.09)}
+  for(const z1 of[up+.1,h-.05]){b(-X+t,L0,-Y,-Y+.03,z1,z1+.05);b(-X+t,X-t,Y-.03,Y,z1,z1+.05);b(-X,-X+.03,-Y+t,Y-t,z1,z1+.05);b(X-.03,X,-Y+t,Y-t,z1,z1+.05)}
+  for(const x of[L0,X-t-.04])b(x,x+.04,-Y-.04,-Y,0,h);for(let z1=.25;z1<up;z1+=.28)b(L0+.04,X-t-.04,-Y-.035,-Y-.005,z1,z1+.035);
+  loop(rect(-X+t+.04,-X+t+.42,-Y+.14,Y-.14));line([-X+.58,-Y],[-X+.58,Y]);for(let x=L0+.05;x<X-t;x+=.1)line([x,-Y],[x,-Y+.1]);line([L0,-Y+.1],[X-t,-Y+.1])}
  else if(/^sofa|^arm/.test(k)){const a=Math.min(.2,w*.18),n=k==='sofa3'?3:k==='sofa2'?2:1;b(-X,X,-Y,Y-.2,.1,h*.52);b(-X,X,Y-.2,Y,.1,h);b(-X,-X+a,-Y,Y-.2,.1,h*.72);b(X-a,X,-Y,Y-.2,.1,h*.72);line([-X,Y-.2],[X,Y-.2]);line([-X+a,-Y],[-X+a,Y-.2]);line([X-a,-Y],[X-a,Y-.2]);for(let i=1;i<n;i++){const x=-X+a+(w-2*a)*i/n;line([x,-Y],[x,Y-.2])}}
  else if(k==='chair'){b(-X,X,-Y,Y,h*.48,h*.53);b(-X,X,Y-.05,Y,h*.53,h);legs(.04,h*.48);line([-X,Y-.07],[X,Y-.07])}
  else if(/^tab[46]|^coffee|^desk/.test(k)){b(-X,X,-Y,Y,h-.04,h);if(k==='desk'){b(-X,-X+.03,-Y,Y,0,h-.04);b(X-.03,X,-Y,Y,0,h-.04)}else legs(.06,h-.04)}
