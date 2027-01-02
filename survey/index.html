@@ -146,7 +146,7 @@ import * as Rooms from './rooms.js';
 import * as Photo from './photo.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 70', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 71', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -214,7 +214,7 @@ function draw(){
       g.fillStyle='#ffffffe6';g.fillRect(b.x,b.y,b.w,20);if(b.edge){g.strokeStyle=b.edge;g.lineWidth=2;g.strokeRect(b.x,b.y,b.w,20)}g.fillStyle='#111';g.fillText(b.t,b.x+5,b.y+10.5)}}
   drawOthers();Pts.paint(planMode());
   g.setTransform(dpr,0,0,dpr,0,0);   // the photo points draw with their own offset
-  if(comp&&planMode())drawCompass();
+  if(compNow())drawCompass();
   if(tip&&tool!=='note')cross(tip);else if(drag?.cross)cross(toScreen(drag.cross));
   if(tip)loupe();
 }
@@ -364,7 +364,7 @@ async function openDoc(id,keep){
     Pts.shut();task?.cancel();seq++;await doc?.destroy();page=null;document.body.classList.remove('open');hi=base=null;
     doc=await pdfjs.getDocument({data:new Uint8Array(rec.data),standardFontDataUrl:new URL('../fonts/',location.href).href}).promise;
     const p=await doc.getPage(1),vp=p.getViewport({scale:1});
-    cur=await get('marks',id)||{id,marks:[]};if(at?.s){const q=await get('marks',own);cur.setOf=own;cur.setName=at.s.name;cur.scale=q?.scale;cur.compass=q?.compass}shownSets=await loadOthers();if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=null;vi=-1;W=vp.width;H=vp.height;
+    cur=await get('marks',id)||{id,marks:[]};if(at?.s){const q=await get('marks',own);cur.setOf=own;cur.setName=at.s.name;cur.scale=q?.scale;cur.compass=q?.compass}shownSets=await loadOthers();if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=comp=null;vi=-1;W=vp.width;H=vp.height;
     const k=2600/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);
     await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
     await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
@@ -398,8 +398,14 @@ function drawOthers(){if(!shownSets.length)return;g.setTransform(dpr,0,0,dpr,0,0
     g.fillRect(x-r,y-r,2*r,2*r);g.lineWidth=Math.max(r*.15,1);g.strokeStyle='#fff';g.strokeRect(x-r,y-r,2*r,2*r);if(r>=7){g.fillStyle='#fff';g.font='bold '+Math.round(r*1.05)+'px Arial';g.fillText(p.n,x,y+r*.07)}}
   g.globalAlpha=1;g.textAlign='left'}
 /* a tap on a square: look at that point of another set, without changing it */
-function tapOther(cx,cy){const b=$('stage').getBoundingClientRect(),X=cx-b.left,Y=cy-b.top;if(sizeTap(X,Y))return true;let best=null,d=1e9;for(const o of shownSets)for(const p of o.points){const s=spot(p),q=Math.hypot(X-s.x,Y-s.y);if(q<Math.max(s.r+4,16)&&q<d){best={o,p};d=q}}
-  if(!best)return false;const{o,p}=best,im=el('img',{alt:''});im.style.cssText='max-width:100%;max-height:45vh;display:none;border-radius:6px';
+/* double tap an empty part of a plan made from scans: the compass, also outside Edit plan */
+let cm1=null;function compTap(p,on){const t=Date.now(),a=cm1;if(a&&a.on===on&&t-a.t<500&&gap(a.p,p)<40){cm1=null;$('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);if(on)hideComp();else showCompass(p);return true}
+  cm1={t,p,on};tell(on?HOW:'Press and hold to add.'+(comp?'':' Double tap for the compass.'));return true}
+/* once, after the first scanned room is on the plan: which way is north */
+function firstNorth(){if(!page||!cur?.scanPlan||!cur.scanMap||cur.compass||cur.noNorth||$('dlg').classList.contains('show')||!(cur.rooms||[]).some(r=>r.scan))return;
+  const n=cur.ext?.sun?.north;if(n!=null&&isFinite(n)){cur.compass={n:+n};save();draw();return}askCompass(null,true)}
+function tapOther(cx,cy){const b=$('stage').getBoundingClientRect(),X=cx-b.left,Y=cy-b.top,on=onComp({x:X,y:Y});if(on)sz1=null;else if(sizeTap(X,Y)){cm1=null;return true}let best=null,d=1e9;for(const o of shownSets)for(const p of o.points){const s=spot(p),q=Math.hypot(X-s.x,Y-s.y);if(q<Math.max(s.r+4,16)&&q<d){best={o,p};d=q}}
+  if(!best)return cur?.scanPlan?compTap({x:X,y:Y},on):false;const{o,p}=best,im=el('img',{alt:''});im.style.cssText='max-width:100%;max-height:45vh;display:none;border-radius:6px';
   $('dlg').style.pointerEvents='none';setTimeout(()=>{$('dlg').style.pointerEvents=''},400);   // the click of this same tap must not press a button of the box
   dialog(el('p',{textContent:o.name+', point '+p.n+(p.text?': '+p.text:'')}),im,row(el('button',{textContent:'Work in '+o.name,onclick:()=>{closeDlg();openDoc(o.id,true)}}),el('button',{textContent:'Close',className:'go',onclick:closeDlg})));
   get('blob',o.id+'/'+p.id).then(async z=>z||get('blob',o.id+'/'+p.id+'|s')).then(z=>{if(!z)return;const u=URL.createObjectURL(z.blob);im.onload=()=>URL.revokeObjectURL(u);im.src=u;im.style.display='block'}).catch(()=>{});return true}
@@ -448,7 +454,7 @@ let sz1=null;function sizeTap(X,Y){if(!cur?.scanPlan||!page||!cur.scanMap)return
 const keepView=async f=>{const o={...v},w=W,h=H;await f();if(page&&W===w&&H===h){Object.assign(v,o);draw();sharpen()}};
 Photo.init({cur:()=>cur,save,points:()=>Pts.list(),blob:id=>Pts.working(id)});
 $('bElev').onclick=()=>{const p=Pts.now();if(p)Photo.fromPoint(p,()=>{})};
-Rooms.init({photo:(k,done)=>Photo.choose(k,done),cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>copyState(),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
+Rooms.init({photo:(k,done)=>Photo.choose(k,done),cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>{copyState();firstNorth()},north:after=>askCompass(null,false,after),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
 $('bFurn').onclick=async()=>{const b=$('bFurn');if(!page||b.disabled)return;b.disabled=true;try{await Rooms.flipFurn();msg(cur.noFurn?'Furniture hidden on the plan and the room sheets.':'Furniture shown.')}catch(x){msg('The plan could not be drawn: '+(x?.message||x))}b.disabled=false;copyState()};
 $('bOut').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.elevations()}};
 $('b3D').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.whole3()}};
@@ -603,9 +609,9 @@ const unlock=()=>{free=true;clearTimeout(freeT);freeT=setTimeout(()=>{free=false
 c.addEventListener('contextmenu',e=>e.preventDefault());
 /* double tap a line or a route leg: type its length. The nearer end moves, and on a route everything beyond it moves along */
 let tap1=null;
-function twice(p){const t=Date.now(),a=tap1,on=comp&&gap(comp,p)<CR,m=on?null:pickAt(p);if(!on&&!m&&!start&&!openRoute()&&sizeTap(p.x,p.y)){tap1=null;return true}const id=on?'compass':m?m.id:'blank';tap1={t,p,id};
+function twice(p){const t=Date.now(),a=tap1,on=onComp(p),m=on?null:pickAt(p);if(!on&&!m&&!start&&!openRoute()&&sizeTap(p.x,p.y)){tap1=null;return true}const id=on?'compass':m?m.id:'blank';tap1={t,p,id};
   if(!a||a.id!==id||t-a.t>450||gap(a.p,p)>30)return false;
-  if(id==='compass'){tap1=comp=null;msg('Compass closed.');return true}
+  if(id==='compass'){tap1=null;if(cur.scanPlan)hideComp();else{comp=null;msg('Compass closed.')}return true}
   if(id==='blank'){tap1=null;showCompass(p);return true}
   if(start||openRoute()||(m.type!=='line'&&m.type!=='route'&&m.type!=='rect'))return false;tap1=null;(m.type==='rect'?typeBox:typeLength)(m,p);return true}
 /* see-through compass over the plan. Directions come from the plan's text, such as "NW (Ailsa Craig)" beside a side and "North is 53.5\u00b0 clockwise from top of sheet", or are typed in by the user */
@@ -616,13 +622,28 @@ async function readNorth(){try{const T=(await page.getTextContent()).items.filte
   for(const i of T){const g=i.str.trim().match(/^(N|NE|E|SE|S|SW|W|NW)\s*\(([^)]+)\)$/);if(!g)continue;const x=i.transform[4]/W*2-1,y=1-i.transform[5]/H*2,s=Math.abs(x)>Math.abs(y)?(x>0?1:3):(y>0?2:0);sides[s]=short(g[2]);seen.push([s,EIGHT.indexOf(g[1])*45])}
   const n=T.map(i=>i.str).join(' ').match(/north\s+is\s+([\d.]+)\s*\u00b0\s*clockwise\s+from\s+(?:the\s+)?top/i);
   if(n)return{n:+n[1]%360,sides};if(seen.length>1&&new Set(seen.map(([s,b])=>(b-s*90+720)%360)).size===1)return{n:(360-(seen[0][1]-seen[0][0]*90+720)%360)%360,sides,rough:true}}catch{}return null}
-async function showCompass(p){const id=cur.id,k=cur.compass||await readNorth();if(cur?.id!==id||!planMode())return;if(!k){askCompass(p);return}
+async function showCompass(p){const id=cur.id,k=cur.compass||await readNorth();if(cur?.id!==id||!planMode()&&!cur.scanPlan)return;if(!k){askCompass(p);return}
+  if(cur.scanPlan){if(k.off){delete k.off;save()}comp={x:Math.max(CR+4,Math.min(c.width/dpr-CR-4,p.x)),y:Math.max(CR+4,Math.min(c.height/dpr-CR-4,p.y))};tell(HOW);draw();return}
   const w=c.width/dpr,q=c.height/dpr,fit=(z,m)=>Math.max(CR+4,Math.min(m-CR-4,z));comp={...k,x:fit(p.x,w),y:fit(p.y,q)};msg('Double tap the compass to close it.'+(k.rough?' North is only to the nearest 45\u00b0: set it exactly under the scale button.':''));draw()}
-async function askCompass(p){const k=cur.compass||await readNorth()||{n:0,sides:['','','','']},a=num('Degrees, e.g. 53.5'),f=['Top','Right','Bottom','Left'].map((t,i)=>el('input',{placeholder:t+' side',value:k.sides[i]}));a.value=k.n;
+async function askCompass(p,first,after){if(cur.scanPlan)return askNorth(p,first,after);const k=cur.compass||await readNorth()||{n:0,sides:['','','','']},a=num('Degrees, e.g. 53.5'),f=['Top','Right','Bottom','Left'].map((t,i)=>el('input',{placeholder:t+' side',value:k.sides[i]}));a.value=k.n;
   dialog(el('p',{textContent:'Compass. North, in degrees clockwise from the top of the sheet:'}),row(a),el('p',{textContent:'Short names for the four sides (can be left blank):'}),row(f[0],f[1]),row(f[2],f[3]),
     row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=parseFloat(a.value.replace(',','.'));if(!isFinite(n)){a.style.outline='3px solid #e0322b';return}cur.compass={n:((n%360)+360)%360,sides:f.map(i=>i.value.trim().slice(0,8))};save();sharePlan();closeDlg();const w=c.width/dpr,q=c.height/dpr;showCompass(p||comp||{x:w/2,y:q/2})}}),
       ...(cur.compass?[el('button',{textContent:'Read from plan',onclick:()=>{delete cur.compass;save();sharePlan();closeDlg();showCompass(p||comp||{x:c.width/dpr/2,y:c.height/dpr/2})}})]:[]),el('button',{textContent:'Cancel',onclick:closeDlg})))}
-function drawCompass(){const{x,y,n,sides}=comp,rad=d=>(d-90)*Math.PI/180,at=(d,r)=>[x+Math.cos(rad(d))*r,y+Math.sin(rad(d))*r],F=s=>g.font=s+'px -apple-system,system-ui,sans-serif';g.save();g.textAlign='center';g.textBaseline='middle';g.lineCap='round';
+/* the same for a plan made from scans, with a small picture of the rooms: the arrow turns as the degrees are typed.
+   The boundaries are the names of the sides in the elevations, ext.n: 0 = bottom, 1 right, 2 top, 3 left */
+function askNorth(p,first,after){const k=cur.compass?.n,a=num('Degrees, e.g. 53.5'),pic=Rooms.northPic(),says=el('p',{style:'min-height:1.35em;text-align:center'}),f=[['Top',2],['Right',1],['Bottom',0],['Left',3]].map(([t,i])=>{const q=el('input',{placeholder:t+', e.g. '+['Entry','Road','No 21','Garden'][i],value:cur.ext?.n?.[i]||'',ariaLabel:t+' boundary',maxLength:24,autocapitalize:'sentences'});q.k=i;return q});a.ariaLabel='North in degrees';a.value=k==null?'':Math.round(k*10)/10;
+  const read=()=>/^\s*-?\d+([.,]\d*)?\s*\u00b0?\s*$/.test(a.value)?((parseFloat(a.value.replace(',','.'))%360)+360)%360:null,show=()=>{const n=read();pic.set(n);says.textContent=n==null?'':'The top of the plan faces '+wide8(360-n)+'.'};a.oninput=()=>{a.style.outline='';show()};
+  const set=async()=>{const n=read();if(n==null){a.style.outline='3px solid #e0322b';return}cur.compass={n:k!=null&&Math.abs(Math.round(k*10)/10-n)<1e-6?k:n};const X=cur.ext??={};X.sun={...X.sun,north:cur.compass.n};X.n=[0,1,2,3].map(i=>f.find(q=>q.k===i).value.trim());cur.scanDirty=true;comp=p?{x:p.x,y:p.y}:null;save();sharePlan();closeDlg();if(after)return after();
+    try{await keepView(()=>Rooms.redraw())}catch(e){msg('The plan could not be drawn: '+(e?.message||e));return}tell(HOW)};
+  dialog(el('p',{textContent:first?'The first room is on the plan. Which way is north?':'Which way is north?'}),pic.box,says,el('p',{textContent:'Degrees clockwise from the top of the plan: 0 = up, 90 = right, 180 = down, 270 = left.'}),row(a),el('p',{textContent:'What lies on each side of the building? Can be left blank.'}),row(f[0],f[1]),row(f[2],f[3]),
+    row(el('button',{textContent:'Save',className:'go',id:'northok',onclick:set}),el('button',{textContent:first?'Later':'Cancel',id:'northlater',onclick:()=>{if(first){cur.noNorth=true;save()}closeDlg();if(first)tell('Double tap an empty part of the plan to set north later.');after?.()}})));show()}
+const HOW='Double tap the compass to hide it. To change north or the boundaries: Make room, then North.',tell=t=>{msg(t);if(!planMode())$('pmt').textContent=t};
+const shortSide=t=>{t=t.trim().replace(/\s*\([A-Z]{1,2}\)$/i,'').replace(/\s+side$/i,'');if(t.length>9)t=t.split(/\s+/)[0];return t.length>9?short(t):t};
+/* on a plan made from scans the compass is there from the start, small, in the top right corner, until it is double tapped away */
+function compNow(){if(!cur?.scanPlan)return planMode()?comp:null;const k=cur.compass;if(!k||k.off)return comp=null;if(!comp||comp.z){const s=$('stage').getBoundingClientRect(),z=.75,b=$('bar').getBoundingClientRect();comp={z,x:s.width-CR*z-8,y:Math.max(0,b.height?b.bottom-s.top:0)+CR*z+8}}comp.n=k.n;comp.sides=[2,1,0,3].map(i=>shortSide(cur.ext?.n?.[i]||''));return comp}
+const onComp=p=>!!comp&&gap(comp,p)<CR*(comp.z||1);
+function hideComp(){comp=null;if(cur.scanPlan&&cur.compass){cur.compass.off=true;save()}tell('Compass hidden. Double tap an empty part of the plan to bring it back.');draw()}
+function drawCompass(){const{x,y,n,sides,z=1}=comp,rad=d=>(d-90)*Math.PI/180,at=(d,r)=>[x+Math.cos(rad(d))*r,y+Math.sin(rad(d))*r],F=s=>g.font=s+'px -apple-system,system-ui,sans-serif';g.save();g.translate(x*(1-z),y*(1-z));g.scale(z,z);g.textAlign='center';g.textBaseline='middle';g.lineCap='round';
   g.beginPath();g.arc(x,y,CR,0,7);g.fillStyle='rgba(255,255,255,.5)';g.fill();g.strokeStyle='rgba(28,36,48,.75)';g.lineWidth=2;g.stroke();
   for(let d=0;d<360;d+=15){const big=d%90===0;g.lineWidth=big?2:1;g.beginPath();g.moveTo(...at(n+d,CR-1));g.lineTo(...at(n+d,CR-(big?9:5)));g.stroke()}
   g.globalAlpha=.85;const[tx,ty]=at(n,42),[bx,by]=at(n+180,20),[lx,ly]=at(n+90,6),[rx,ry]=at(n-90,6);g.fillStyle='#d0021b';g.beginPath();g.moveTo(tx,ty);g.lineTo(lx,ly);g.lineTo(rx,ry);g.fill();g.fillStyle='#1c2430';g.beginPath();g.moveTo(bx,by);g.lineTo(lx,ly);g.lineTo(rx,ry);g.fill();
@@ -768,7 +789,7 @@ async function saveProject(small){
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.setOf||cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain),rooms:cur.rooms||[],scanOut:cur.scanOut||'',scanTurn:cur.scanTurn||0,ext:cur.ext||null},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain),rooms:cur.rooms||[],scanOut:cur.scanOut||'',scanTurn:cur.scanTurn||0,ext:cur.ext||null,compass:cur.compass||null},null,1));
     for(const r of await Rooms.files())await add('Rooms/'+r.name,r.blob);
     if(!small)for(const r of await Rooms.scans())await add('Scans/'+r.name,r.blob);const lost=small?[]:Rooms.missing();
     if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
