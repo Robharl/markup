@@ -86,7 +86,7 @@ body:not(.plan) #ctx,body:not(.plan) #scale{display:none}
 #pe,#cm{padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}:is(.drow,#sheet) :is(input,textarea){margin:0;background:#fff;color:#222}
 #sheet>.row:first-child{position:sticky;top:-10px;z-index:1;background:#fff;margin:-10px -12px 8px;padding:10px 12px 6px}
 #cv{position:absolute;inset:0;touch-action:none}#sab{position:fixed;height:env(safe-area-inset-bottom);width:0}
-body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer{display:none!important}
+body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan :is(#editplan,#psave),body:not(.plan) footer,body.siting :is(#bar,#editplan,#psave){display:none!important}
 #list{z-index:6}#title{cursor:pointer}body.inset #swap{display:none}#sets2{flex:0 0 74px}body.inset #sets2{flex:1}.lay{display:flex;gap:8px;margin:0 0 8px;align-items:stretch}.lay .nm{flex:1;min-width:0;text-align:left;padding:10px 12px;overflow-wrap:anywhere}.lay .wk{flex:0 0 116px;padding:0 6px}.lay .off{opacity:.55}.lay button:disabled{opacity:1}.lay i{display:inline-block;width:14px;height:14px;border-radius:3px;margin-right:8px;vertical-align:-2px}#list .kids .st{margin-left:18px;border-left:2px solid #4a566b}#list .kids .st .go1{font-size:15px;padding:9px 12px}#pln{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600}
 #list .prj{margin:0 0 10px;border-radius:10px;background:#262f3e;overflow:hidden}#list .tr{display:flex;gap:6px;align-items:stretch}#list .tr button{margin:0}#list .tr .go1{flex:1;width:auto;min-width:0;background:none}#list .tr .ed{flex:0 0 64px;width:64px;padding:0;text-align:center;background:none;color:#9fc0ff;font-size:15px}
 #list .kids{border-left:2px solid #4a566b;margin:0 6px 8px 22px}#list .kids .go1{font-size:16px}#list .kids .now{background:#2f5fa8;border-radius:8px}#list small{display:block;color:#aeb8c6;font-size:13px}#list .kids .add{width:auto;background:none;color:#9fc0ff;margin:0}#cpy{top:calc(156px + env(safe-area-inset-top));height:45vh;border:2px solid #c00000}#editplan,#psave{font-size:15px;padding:0 12px}
@@ -101,7 +101,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
  <button id="bList">List</button>
  <button id="bReset">Reset sizes</button>
  <button id="bSets">Sets</button>
- <button id="bRoom">Make room</button><button id="b3D" hidden>3D</button><button id="bOut" hidden>Elevations</button><button id="bFurn" hidden>Hide furniture</button>
+ <button id="bRoom">Make room</button><button id="b3D" hidden>3D</button><button id="bOut" hidden>Elevations</button><button id="bFurn" hidden>Hide furniture</button><button id="bSite" hidden>Buildings</button>
  <button id="bBlank">Missing photos</button> <button id="bBlankX" style="display:none">Close check</button>
  <span id="sync" style="font-size:13px;color:#b36b00;font-weight:bold"></span><span id="pmt">Press and hold the plan to add a point.</span>
 </div><div id="list"></div><div id="msg"></div><div id="ctx"><div id="wid" hidden><button id="wdn" aria-label="Thinner">−</button><span id="wtx"></span><button id="wup" aria-label="Thicker">+</button></div><button id="heads" hidden></button><button id="size" hidden>Name</button><button id="turn" hidden>Turn 90°</button><button id="again" hidden>Another</button><button id="txt" hidden>Edit text</button><button id="more" hidden>Continue route</button><button id="bend" hidden>Delete bend</button><button id="del" hidden>Delete</button><button id="done" hidden>Done</button></div>
@@ -109,7 +109,7 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 <footer><div class="row plan"><button id="doneplan" class="go">Done editing plan</button><button id="swap">Replace plan</button><button id="sets2">Sets</button></div><div class="row plan"><button id="rect">Box</button><button id="arrow">Arrow</button><button id="note">Note</button><button id="ortho" class="on">Snap 90°</button></div>
 <div class="row plan"><button id="pan" style="display:none">Move</button><button id="line">Line</button><button id="route">Route</button><button id="edit">Edit</button><button id="style">Style</button></div>
 <div class="row plan"><button id="undo">Undo</button><button id="redo">Redo</button><button id="fit">Fit</button><button id="len">Hide dims</button><button id="exp">Export</button></div></footer>
-<input id="pick" type="file" accept="application/pdf,.pdf" hidden>
+<input id="pick" type="file" accept="application/pdf,.pdf,image/*" hidden>
 <div id="sab"></div>
 <textarea id="cpy" readonly></textarea>
 <div id="pe"><div id="pbar"><button id="peDone">Done</button><button id="peLine" class="on">Add line</button><button id="peNote">Add note</button><button id="peQuad">Quadltrl</button><button id="pePan">Pan</button><button id="peUndo">Undo</button><button id="peFit">Fit</button><button id="peShD" class="on">Dims</button><button id="peShN" class="on">Notes</button><span id="peMsg" style="font-size:13px;color:#555"></span></div><div id="pcw"><canvas id="pc"></canvas></div><div id="pl"></div></div>
@@ -144,9 +144,10 @@ body.plan :is(#cv,#bar),body:not(.open) :is(#cv,#bar,#editplan,#psave),body.plan
 import * as Pts from './points.js';
 import * as Rooms from './rooms.js';
 import * as Photo from './photo.js';
+import * as Site from './site.js';
 const $=i=>document.getElementById(i), msg=t=>$('msg').textContent=t||'';
 let pdfjs, page, doc, cur, base, hi, task, seq=0, tool='edit', free=false, draft=null, live=null, tip=null, start=null, sel=null, vi=-1, drag=null, timer;
-const VERSION='Survey 71', PT=0.0254/72;               // metres of paper per PDF point
+const VERSION='Survey 72', PT=0.0254/72;               // metres of paper per PDF point
 let W=1,H=1,v={s:1,x:0,y:0};                      // screen px = page pt * s + offset
 const c=$('c'), g=c.getContext('2d'), dpr=Math.min(devicePixelRatio||1,3);
 
@@ -180,7 +181,7 @@ const range=(s,a,b)=>fetchDb(d=>d.transaction(s).objectStore(s).getAll(IDBKeyRan
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&cur)get('marks','-').then(()=>{if(unsaved)save()}).catch(()=>{})});
 /* has the current work been copied out of the phone with Save? the app cannot see whether OneDrive has uploaded it */
 const sig=(c=cur)=>crc32(new TextEncoder().encode(JSON.stringify([c.rev||0,c.marks,c.points||[],...(c.rooms?.length?[c.rooms]:[])]))),hhmm=t=>{const d=new Date(t),h=num2(d.getHours())+':'+num2(d.getMinutes());return d.toDateString()===new Date().toDateString()?h:d.getDate()+' '+d.toLocaleString('en',{month:'short'})+' '+h};
-function copyState(){$('b3D').hidden=$('bOut').hidden=!cur?.scanPlan;$('bFurn').hidden=!cur?.scanPlan||!Rooms.hasFurn();$('bFurn').textContent=cur?.noFurn?'Show furniture':'Hide furniture';const e=$('cp');if(!cur){e.textContent='';return}if(unsaved){e.className='bad';e.textContent='LAST CHANGE NOT SAVED';return}const k=cur.copied,same=k&&k.sig===sig();e.className=same?'ok':'';e.textContent=!k?'No copy saved yet':same?'Copy saved '+hhmm(k.t):'Changed since '+hhmm(k.t)}
+function copyState(){$('bSite').hidden=!cur||!!cur.scanPlan||!!cur.setOf;$('b3D').hidden=$('bOut').hidden=!cur?.scanPlan;$('bFurn').hidden=!cur?.scanPlan||!Rooms.hasFurn();$('bFurn').textContent=cur?.noFurn?'Show furniture':'Hide furniture';const e=$('cp');if(!cur){e.textContent='';return}if(unsaved){e.className='bad';e.textContent='LAST CHANGE NOT SAVED';return}const k=cur.copied,same=k&&k.sig===sig();e.className=same?'ok':'';e.textContent=!k?'No copy saved yet':same?'Copy saved '+hhmm(k.t):'Changed since '+hhmm(k.t)}
 const save=()=>put('marks',cur).catch(e=>msg('NOT SAVED: '+(e?.message||e)+'. Take a screenshot, then close and reopen the app.')).catch(e=>msg('NOT SAVED: '+e));
 
 function draw(){
@@ -192,6 +193,7 @@ function draw(){
   if(hi)g.drawImage(hi.c,hi.x,hi.y,hi.w,hi.h);
   g.lineCap=g.lineJoin='round';
   const under=shownSets.flatMap(o=>o.marks.filter(m=>!m.cal&&ptsOf(m).length)),line0=p=>{g.beginPath();g.moveTo(p[0].x,p[0].y);for(const q of p.length>1?p.slice(1):p)g.lineTo(q.x,q.y);g.stroke()};
+  if(cur.site?.length)Site.paint(g);
   for(const m of under)paint(m,ptsOf(m),line0,.5);g.globalAlpha=1;
   const wip=draft||(tool==='rect'&&live&&pend&&{type:'rect',...style(),...pend,x:live.x,y:live.y})||(tool==='rect'&&start&&(live?sizeBox({type:'rect',...style(),a:0},start,live):null))||(tool!=='rect'&&start&&{type:tool==='arrow'?'arrow':'line',heads:1,x1:start.x,y1:start.y,x2:(live||start).x,y2:(live||start).y,...style(),...(tool==='cal'?{color:'#1f8a4c',opacity:1,width:3,cal:true}:{})});
   const all=[...cur.marks,...(wip?[wip]:[])], shape=m=>m===openRoute()&&live&&tool==='route'?[...m.pts,live]:ptsOf(m), chosen=selected();
@@ -324,7 +326,7 @@ for(const [id,d] of [['wdn',-.1],['wup',.1]]){const b=$(id);let t;              
   b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);go(true);const rep=()=>{go(false);t=setTimeout(rep,70)};t=setTimeout(rep,400)};
   b.onpointerup=b.onpointercancel=end;b.oncontextmenu=e=>e.preventDefault()}
 $('style').onclick=()=>{if($('sty').classList.toggle('show'))styleUI()};$('stx').onclick=()=>$('sty').classList.remove('show');
-const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();sharePlan();ui();draw()};
+const setScale=(m,label)=>{cur.scale={m,label};Pts.setScale();closeDlg();setTool('pan');msg('Scale set to '+label+'.');save();sharePlan();ui();draw();if(siteNext){siteNext=false;setMode(false);openSite()}};
 const pdfLib=async()=>window.PDFLib||await new Promise((ok,no)=>{const e=el('script',{src:'../pdf-lib.min.js',onload:()=>ok(window.PDFLib),onerror:()=>no(Error('export part not loaded'))});document.head.append(e)});
 const closeDlg=()=>{document.activeElement?.blur?.();settle();$('dlg').classList.remove('show');draft=start=null;draw()};
 const el=(t,o={},...k)=>{const e=Object.assign(document.createElement(t),o);e.append(...k);return e};
@@ -356,7 +358,7 @@ function sharpen(){clearTimeout(timer);if(!page)return;timer=setTimeout(async()=
   catch(e){cv.width=0;if(e.name!=='RenderingCancelledException')msg('Drawing problem: '+e.message)}
 },250)}
 
-async function openDoc(id,keep){
+async function openDoc(id,keep){Site.stop();
   const was=keep&&page?{...v,plan:planMode()}:null;$('list').classList.remove('show');msg('Opening drawing…');
   try{
     if(!place2(id))await loadTree();const at=place2(id),own=at?.k.id||id,rec=await get('pdf',own);if(!rec)throw Error('drawing not found');
@@ -367,7 +369,7 @@ async function openDoc(id,keep){
     cur=await get('marks',id)||{id,marks:[]};if(at?.s){const q=await get('marks',own);cur.setOf=own;cur.setName=at.s.name;cur.scale=q?.scale;cur.compass=q?.compass}shownSets=await loadOthers();if(!cur.scale){const s=await readScale(p);if(s)cur.scale=s}cur.undo??=[];cur.redo??=[];cur.marks.forEach(m=>m.id??=uid());document.body.classList.remove('plan');sel=start=draft=live=drag=comp=null;vi=-1;W=vp.width;H=vp.height;
     const k=2600/Math.max(W,H),b=document.createElement('canvas');b.width=Math.round(W*k);b.height=Math.round(H*k);
     await p.render({canvasContext:b.getContext('2d'),viewport:p.getViewport({scale:k})}).promise;
-    await Pts.open(cur,W,H);base=b;page=p;document.body.classList.add('open');showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
+    await Pts.open(cur,W,H);base=b;page=p;Site.load().then(ok=>{if(ok)draw()});document.body.classList.add('open');showWhere();openPrj=null;copyState();try{localStorage.sv_last=id}catch{}
     setTool('pan');msg(doc.numPages>1?'This PDF has '+doc.numPages+' pages; showing page 1 only.':'');ui();size();fit();if(was){Object.assign(v,{s:was.s,x:was.x,y:was.y});if(was.plan)setMode(true);draw();sharpen()}
   }catch(e){msg('Could not open: '+e.message);draw()}
 }
@@ -428,7 +430,7 @@ function editPlan(p,k){const t=el('input',{value:k.name}),rest=tree.projects.fil
   dialog(el('p',{textContent:'Plan name:'}),row(t),row(el('button',{textContent:'Save',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n,k))return wrong(t,'This project already has a plan with that name.');treeDo(()=>{k.name=n})}}),el('button',{textContent:'Cancel',onclick:closeDlg})),
     ...(rest.length?[el('p',{textContent:'Or move this plan, with its points and photos, to another project:'}),row(s,el('button',{textContent:'Move',onclick:()=>{const z=tree.projects.find(q=>q.id===s.value);if(taken(z.plans,k.name))return wrong(t,'"'+z.name+'" already has a plan with that name. Rename this one first.');treeDo(()=>{p.plans.splice(p.plans.indexOf(k),1);z.plans.push(k);k.main=z.plans.length===1;openPrj=z.id})}}))]:[]))}
 function addPlan(p){const t=el('input',{placeholder:'e.g. Cottage ground floor'});
-  dialog(el('p',{textContent:'New plan in "'+p.name+'": name the area or level, then choose its PDF.'}),row(t),row(el('button',{textContent:'Choose plan PDF',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n))return wrong(t,'This project already has a plan with that name.');swapping=false;newPlan={p,name:n};$('pick').click()}}),el('button',{textContent:'Start from room scans',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n))return wrong(t,'This project already has a plan with that name.');newPlan={p,name:n};scanPlan()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
+  dialog(el('p',{textContent:'New plan in "'+p.name+'": name the area or level, then choose its PDF, or a picture such as an aerial photo.'}),row(t),row(el('button',{textContent:'Choose plan or picture',className:'go',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n))return wrong(t,'This project already has a plan with that name.');swapping=false;newPlan={p,name:n};$('pick').click()}}),el('button',{textContent:'Start from room scans',onclick:()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(p.plans,n))return wrong(t,'This project already has a plan with that name.');newPlan={p,name:n};scanPlan()}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
 let listN=0;
 async function showList(){const n=++listN;
   if(page&&!planMode())Pts.shut();const L=$('list');msg('');
@@ -456,6 +458,16 @@ Photo.init({cur:()=>cur,save,points:()=>Pts.list(),blob:id=>Pts.working(id)});
 $('bElev').onclick=()=>{const p=Pts.now();if(p)Photo.fromPoint(p,()=>{})};
 Rooms.init({photo:(k,done)=>Photo.choose(k,done),cur:()=>cur,save,get,put,del,dialog,endDlg:()=>closeDlg(),row,putPlan:d=>keepView(()=>putPlan(d)),image:planImage,project:()=>saveName(),pdfLib:()=>pdfLib(),closed:()=>{copyState();firstNorth()},north:after=>askCompass(null,false,after),share:async f=>{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});else{const a=el('a',{href:URL.createObjectURL(f),download:f.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}}});
 $('bFurn').onclick=async()=>{const b=$('bFurn');if(!page||b.disabled)return;b.disabled=true;try{await Rooms.flipFurn();msg(cur.noFurn?'Furniture hidden on the plan and the room sheets.':'Furniture shown.')}catch(x){msg('The plan could not be drawn: '+(x?.message||x))}b.disabled=false;copyState()};
+/* the site page: buildings surveyed as plans of their own, laid on this drawing or aerial picture */
+let siteNext=false,siteN=null;
+async function openSite(){if(!page||cur.scanPlan||cur.setOf)return;const id=cur.id;siteN=cur.compass?null:(await readNorth())?.n??null;if(cur?.id===id)await Site.start()}
+Site.init({cur:()=>cur,save:()=>save(),get,put,v:()=>v,toPage:p=>toPage(p),toScreen:p=>toScreen(p),zoom:(p,f)=>zoom(p,f),draw:()=>draw(),sharpen:()=>sharpen(),tip:p=>{tip=p},dialog,row,endDlg:()=>closeDlg(),say:t=>{msg(t);$('pmt').textContent=t},stage:()=>$('stage'),
+  view:()=>({w:c.width/dpr,h:c.height/dpr}),mode:on=>document.body.classList.toggle('siting',on),north:()=>cur.compass?.n??siteN,setNorth:n=>{cur.compass={sides:['','','',''],...cur.compass,n};save();sharePlan()},
+  nameOf:id=>{const a=place2(id);return!a?'Building':a.k.main?a.p.name:a.k.name},
+  scanPlans:async()=>{const have=new Set((await get('marks')).filter(m=>m.scanPlan).map(m=>m.id)),me=place2(cur.id)?.p,L=[];for(const p of[...tree.projects].sort((a,b)=>(b===me)-(a===me)))for(const k of p.plans)if(have.has(k.id))L.push({id:k.id,name:p.name+', '+k.name});return L}});
+$('bSite').onclick=()=>{if(!page)return;Pts.shut();Pts.start();if(cur.scale)return openSite();
+  dialog(el('p',{textContent:'Buildings are drawn to size, so this page needs its scale first. Use something long at ground level, such as a boundary or a road edge, not a roof.'}),
+    row(el('button',{textContent:'Measure a known length',className:'go',id:'sitecal',onclick:()=>{closeDlg();setMode(true);siteNext=true;setTool('cal')}})),row(el('button',{textContent:'The page is at a printed scale',onclick:()=>{closeDlg();setMode(true);siteNext=true;$('scale').onclick()}})),row(el('button',{textContent:'Cancel',onclick:closeDlg})))};
 $('bOut').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.elevations()}};
 $('b3D').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.whole3()}};
 $('bRoom').onclick=()=>{if(page){Pts.shut();Pts.start();Rooms.open()}};
@@ -477,8 +489,9 @@ async function putPlan(data){
   try{const rec=await get('pdf',cur.id);await put('pdf',{...rec,data,prev:rec.data});if(cur.scale?.auto)delete cur.scale;await save();await openDoc(rec.id);if(page)msg('Plan replaced. '+$('msg').textContent)}
   catch(x){msg('Plan not replaced: '+x.message)}}
 function newProject(){const t=el('input',{placeholder:'Project name'}),q=el('input',{value:'Site plan'}),ok=()=>{const n=t.value.trim();if(!n)return wrong(t);if(taken(tree?.projects||[],n))return wrong(t,'Another project already has that name.');return n};
-  dialog(el('p',{textContent:'New project: name it, name its first plan, then choose the plan PDF.'}),row(t),row(q),row(el('button',{textContent:'Choose plan PDF',className:'go',onclick:()=>{swapping=false;newPlan=null;newName=ok();if(!newName)return;if(!q.value.trim())return wrong(q);newPlan={name:q.value.trim()};$('pick').click()}}),el('button',{textContent:'Start from room scans',onclick:()=>{newPlan=null;newName=ok();if(!newName)return;if(!q.value.trim())return wrong(q);newPlan={name:q.value.trim()};scanPlan()}}),el('button',{textContent:'No plan yet',onclick:()=>{const n=ok();if(n)treeDo(()=>{const id='p'+Date.now();tree.projects.push({id,name:n,plans:[]});openPrj=id})}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
-$('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(swapping){closeDlg();swapping=false;return swapPlan(await f.arrayBuffer())}storePlan(await f.arrayBuffer())};
+  dialog(el('p',{textContent:'New project: name it, name its first plan, then choose the plan PDF or a picture.'}),row(t),row(q),row(el('button',{textContent:'Choose plan or picture',className:'go',onclick:()=>{swapping=false;newPlan=null;newName=ok();if(!newName)return;if(!q.value.trim())return wrong(q);newPlan={name:q.value.trim()};$('pick').click()}}),el('button',{textContent:'Start from room scans',onclick:()=>{newPlan=null;newName=ok();if(!newName)return;if(!q.value.trim())return wrong(q);newPlan={name:q.value.trim()};scanPlan()}}),el('button',{textContent:'No plan yet',onclick:()=>{const n=ok();if(n)treeDo(()=>{const id='p'+Date.now();tree.projects.push({id,name:n,plans:[]});openPrj=id})}}),el('button',{textContent:'Cancel',onclick:closeDlg})));t.focus()}
+$('pick').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let d=await f.arrayBuffer(),pic=false;if(!Site.isPdf(d))try{msg('Reading the picture\u2026');d=await Site.picture(d,await pdfLib());pic=true}catch(x){closeDlg();swapping=false;msg(x?.message||String(x));return}
+  if(swapping){closeDlg();swapping=false;return swapPlan(d)}await storePlan(d,pic?{picture:true,compass:{n:0,sides:['','','','']}}:undefined);if(pic&&page&&cur?.picture)$('pmt').textContent='North is taken as straight up. Next: Buildings.'};
 /* a plan that is drawn from room scans: it starts as an empty sheet */
 async function scanPlan(){try{const{data}=await Rooms.blank(newPlan.p?newPlan.p.name:newName);await storePlan(data.buffer,{scanPlan:true});if(page&&cur?.scanPlan)Rooms.open()}catch(x){closeDlg();msg('Could not start the plan: '+(x?.message||x))}}
 async function storePlan(data,extra){const nm=newName,np=newPlan;closeDlg();msg('Saving plan to this phone…');
@@ -524,6 +537,8 @@ async function buildPdf(){
     const im=await out.embedPng(cv.toDataURL('image/png')),N=pg.node.newXObject('MarkupI',im.ref),k=S/100;
     ops.push(L.pushGraphicsState(),L.concatTransformationMatrix(cv.width*k,0,0,-cv.height*k,x,y+(cv.height-100)*k),L.drawObject(N),L.popGraphicsState())};
   const wideAt=S=>t=>{try{return font.widthOfTextAtSize(t,S)}catch{const f=g.font;g.font=FONT;const w=g.measureText(t).width*S/100;g.font=f;return w}};
+  if(cur.site?.length){await Site.load();for(const q of Site.shapes()){if(q.t){await text(q.t,q.x-wideAt(q.s)(q.t)/2,q.y+q.s*.35,q.s,'#1c2430');continue}
+    ops.push(gs(q.al??1));if(q.fill)ops.push(L.setFillingColor(rgb(q.fill)),...path(q.P),L.closePath(),L.fill());if(q.stroke)ops.push(gs(1),L.setStrokingColor(rgb(q.stroke)),L.setLineWidth(q.w),L.setDashPattern(q.dash||[],0),...path(q.P),...(q.close?[L.closePath()]:[]),L.stroke(),L.setDashPattern([],0))}ops.push(gs(1))}
   for(const m of cur.marks){const p=ptsOf(m),al=m.opacity??1;
     if(m.type==='rect'){ops.push(gs(al),L.setFillingColor(rgb(m.color)),...path(p),L.closePath(),L.fill(),gs(1),L.setStrokingColor(rgb(m.color)),L.setLineWidth(m.width),...path(p),L.closePath(),L.stroke());continue}
     if(m.type==='arrow'){const a=arrow(m);ops.push(gs(al),L.setLineCap(0),L.setStrokingColor(rgb(m.color)),L.setFillingColor(rgb(m.color)),L.setLineWidth(m.width),...path(a.shaft),L.stroke(),L.setLineCap(1));for(const t of a.tris)ops.push(...path(t),L.closePath(),L.fill());continue}
@@ -544,7 +559,7 @@ async function buildPdf(){
   ops.push(L.popGraphicsState());pg.pushOperators(...ops);
   const n=new Date(),z=x=>String(x).padStart(2,'0');
   return new File([await out.save()],rec.name+' - plan '+n.getFullYear()+'-'+z(n.getMonth()+1)+'-'+z(n.getDate())+' '+z(n.getHours())+z(n.getMinutes())+'.pdf',{type:'application/pdf'})}
-$('exp').onclick=async()=>{if(!page)return;endRoute();setTool('pan');if(!cur.marks.length&&!Pts.list().length){msg('Nothing drawn yet, so there is nothing to export.');return}
+$('exp').onclick=async()=>{if(!page)return;endRoute();setTool('pan');if(!cur.marks.length&&!Pts.list().length&&!cur.site?.length){msg('Nothing drawn yet, so there is nothing to export.');return}
   $('exp').disabled=true;msg('Making the PDF\u2026');
   try{const f=await buildPdf();msg('');const note=el('p',{textContent:f.name+' ('+(f.size/1048576).toFixed(1)+' MB)'});
     const go=async()=>{try{if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});
@@ -789,7 +804,7 @@ async function saveProject(small){
       if(!await Pts.working(p.id)&&!Pts.hasVid(p))bare.push(p.n);notes.push(...txt)}
     prog.textContent='Packing the plan…';const pdf=await buildPdf();if(!small)await add('Plan/'+name+' plan.pdf',pdf);await add('Plan/'+name+' plan.jpg',await planImage(pdf));if(!small)await add('Plan/original plan.pdf',new Blob([(await get('pdf',cur.setOf||cur.id)).data]));
     await add('Notes and dimensions.txt',notes.join('\r\n'));
-    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain),rooms:cur.rooms||[],scanOut:cur.scanOut||'',scanTurn:cur.scanTurn||0,ext:cur.ext||null,compass:cur.compass||null},null,1));
+    await add('survey-data.json',JSON.stringify({app:VERSION,project:cur.id,saved:when.toISOString(),name,projectName:place2(cur.id)?.p.name,planName:place2(cur.id)?.k.name,setName:place2(cur.id)?.s?.name||null,plan:cur.setOf||cur.id,scale:cur.scale||null,page:{w:W,h:H},pointUnitsPerPdfPoint:Pts.K,marks:cur.marks,points:points.map(Pts.plain),rooms:cur.rooms||[],scanOut:cur.scanOut||'',scanTurn:cur.scanTurn||0,ext:cur.ext||null,compass:cur.compass||null,site:cur.site||null,picture:!!cur.picture},null,1));
     for(const r of await Rooms.files())await add('Rooms/'+r.name,r.blob);
     if(!small)for(const r of await Rooms.scans())await add('Scans/'+r.name,r.blob);const lost=small?[]:Rooms.missing();
     if(!small)await add('survey-project.txt','Photo survey project\r\n');   // the laptop script unpacks only zips with this file, so a small copy never replaces a full one
@@ -801,7 +816,7 @@ async function saveProject(small){
   catch(e){dialog(el('p',{textContent:'Could not pack the project: '+e.message}),row(el('button',{textContent:'Close',onclick:closeDlg})))}
 }
 /* ===== modes ===== */
-function setMode(plan){if(!page)return;comp=null;endRoute();$('sty').classList.remove('show');if(plan)Pts.shut();document.body.classList.toggle('plan',plan);setTool('pan');msg(plan?'Edit plan: photo points are locked.':'');if(!plan)Pts.start()}
+function setMode(plan){if(!page)return;Site.stop();if(!plan)siteNext=false;comp=null;endRoute();$('sty').classList.remove('show');if(plan)Pts.shut();document.body.classList.toggle('plan',plan);setTool('pan');msg(plan?'Edit plan: photo points are locked.':'');if(!plan)Pts.start()}
 $('editplan').onclick=()=>setMode(true);$('doneplan').onclick=()=>setMode(false);$('psave').onclick=()=>{if(page){Pts.shut();Pts.start();chooseSave()}};
 
 if('serviceWorker' in navigator)(navigator.serviceWorker.controller&&navigator.serviceWorker.addEventListener('controllerchange',()=>msg('Update downloaded. Close and reopen the app to use it.'))),navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{$('off').textContent='Offline ready';$('off').className='ok'}).catch(e=>$('off').textContent='Offline failed');
