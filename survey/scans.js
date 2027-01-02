@@ -31,6 +31,11 @@ export function shape(rm){const F=rm.fix,P=rm.scan.P.map(p=>[...p]),E0=edges(P),
    k: wall, step, floor, glass or fixture. A fixture stands against wall number on, may be oval (shape) and narrower at its foot (foot: 0.6) */
 export function parts(rm){if(!rm.parts?.length)return[];const s=shape(rm),v=(q,a)=>s.P[q[0]][a]+q[1];return rm.parts.map(p=>{const x=p.x.map(q=>v(q,0)).sort((a,b)=>a-b),y=p.y.map(q=>v(q,1)).sort((a,b)=>a-b);const c=[(x[0]+x[1])/2,(y[0]+y[1])/2];return{n:p.n,k:p.k,t:p.t||'',on:p.on,foot:p.foot||1,dim:p.dim||'',z0:p.z[0],z1:p.z[1]==='H'?s.H:p.z[1],top:p.z[1]==='H',P:p.shape==='oval'?[...Array(28)].map((_,i)=>[c[0]+(x[1]-x[0])/2*Math.cos(i*Math.PI/14),c[1]+(y[1]-y[0])/2*Math.sin(i*Math.PI/14)]):[[x[0],y[0]],[x[1],y[0]],[x[1],y[1]],[x[0],y[1]]]}})}
 /* extra views of a room, looking along n at the line from o to e */
+/* which furniture is drawn, c.furnShow: all, scan = what the LiDAR found, own = built and imported (the pieces of the Furniture list, and fixtures loaded through Import scan), none. Older plans have noFurn and noScanF */
+export const shown=c=>c.furnShow||(c.noFurn?'none':c.noScanF?'own':'all');
+export const wants=c=>{const k=shown(c);return{scan:k==='all'||k==='scan',own:k==='all'||k==='own'}};
+/* steps, glass and walls of a room always, its fixtures only when they are wanted */
+export const fixed=(c,r)=>parts(r).filter(q=>q.k!=='fixture'||wants(c).own);
 export function views(rm){const s=shape(rm),pt=q=>[s.P[q[0][0]][0]+q[0][1],s.P[q[1][0]][1]+q[1][1]];return(rm.views||[]).map(w=>{const O=pt(w.o),e=pt(w.e),L=len(sub(e,O)),d=[(e[0]-O[0])/L,(e[1]-O[1])/L];return{c:w.n,what:w.what||'',L,O,d,n:[d[1],-d[0]],only:w.parts,read:!!w.read,ops:[],plain:'',thRead:false,th:0}})}
 /* corners of a part that is drawn from above: overhead is dashed */
 export const overhead=p=>p.z0>1.5;
@@ -89,14 +94,14 @@ export async function plan(c,title,PDFLib,furn=[]){const L=PDFLib,{at,left,over}
  each((q,N,t)=>poly([N(q.a,0),N(q.b,0),N(q.b,t),N(q.a,t)],'#ffffff',.8));
  for(const r of rs)poly(at[r.id].P.map(p=>world(at[r.id],p)),'#ffffff',1.1);
  for(const q of furn)for(const[a,b]of tops(q))line(a,b,.55,q.own?'#5b6570':'#8a8f96');
- for(const r of rs)for(const q of parts(r)){const W=q.P.map(p=>world(at[r.id],p));if(q.k==='fixture'){poly(W,'#ffffff',.55,'#333333');continue}W.forEach((p,i)=>line(p,W[(i+1)%4],q.k==='glass'?.9:.55,q.k==='glass'?'#3d7ea6':'#333333',overhead(q)?[2,1.6]:undefined))}
+ for(const r of rs)for(const q of fixed(c,r)){const W=q.P.map(p=>world(at[r.id],p));if(q.k==='fixture'){poly(W,'#ffffff',.55,'#333333');continue}W.forEach((p,i)=>line(p,W[(i+1)%4],q.k==='glass'?.9:.55,q.k==='glass'?'#3d7ea6':'#333333',overhead(q)?[2,1.6]:undefined))}
  each((q,N,t,r)=>{if(q.k==='Window'){for(const e of[.42,.58])line(N(q.a,t*e),N(q.b,t*e));return}line(N(q.a,0),N(q.b,0),1.4,'#ffffff');const w=q.b-q.a,o=q.o;
   if(o[0]==='i'||o[0]==='o'){const d=o[0]==='i'?-1:1,t0=d>0?t:0,h=o[1]==='l'?q.a:q.b,e=o[1]==='l'?1:-1;line(N(h,t0),N(h,t0+d*w),1.3);let p=null;for(let i=0;i<=20;i++){const g=Math.PI/2*i/20,m=N(h+e*w*Math.sin(g),t0+d*w*Math.cos(g));if(p)line(p,m,.5);p=m}}
   else if(o[0]==='s'){const d=o==='sl'?-1:1;poly([N(q.a,-.03),N(q.b,-.03),N(q.b,-.07),N(q.a,-.07)],'#ffffff',.7);line(N(d<0?q.a:q.b,-.05),N((d<0?q.a:q.b)+d*w,-.05),.5,'#666666',[2,2])}});
  // where each size sits on the page, in PDF points from the top left, so that a double tap can find it: seg = [x1,y1,x2,y2]
  const hits=[],seg=(p,q)=>[...Q(p),...Q(q)].map((z,i)=>+(i%2?PH*mm-z:z).toFixed(1)),twin=new Map(rs.filter(r=>r.join?.to&&at[r.join.to]).map(r=>[r.join.door,[r.id,r.join.toDoor]]));
  for(const r of rs)for(const q of at[r.id].sh.ops){if(twin.has(q.id)&&at[r.id].sh.ops.includes(q)&&r.join?.door===q.id)continue;const a=at[r.id],e=a.sh.E[q.i],N=(x,t)=>world(a,add(add(e.O,e.d,x),e.n,t)),pt=1/(k*mm),j=rs.find(z=>z.join?.to===r.id&&z.join.toDoor===q.id),mate=j&&at[j.id].sh.ops.find(z=>z.id===j.join.door),d=rot(e.d,a.f);let g=Math.atan2(d[1],d[0])*180/Math.PI;g=((g+90.5)%180+180)%180-90.5;
-  text(N((q.a+q.b)/2,parts(r).some(z=>z.k==='fixture'&&z.on===q.i)?(used.get(q.id)??thick(c,r)[q.i])+9.5*pt:-9.5*pt),(q.read.w||mate?.read.w?'':'~')+(q.b-q.a).toFixed(2),6.5,false,Math.abs(g)<.6?0:g,'#1c4fa0',true);// the whole opening can be tapped, from both sides of the wall, and so can the floor its door swings over
+  text(N((q.a+q.b)/2,fixed(c,r).some(z=>z.k==='fixture'&&z.on===q.i)?(used.get(q.id)??thick(c,r)[q.i])+9.5*pt:-9.5*pt),(q.read.w||mate?.read.w?'':'~')+(q.b-q.a).toFixed(2),6.5,false,Math.abs(g)<.6?0:g,'#1c4fa0',true);// the whole opening can be tapped, from both sides of the wall, and so can the floor its door swings over
   const T=used.get(q.id)??thick(c,r)[q.i],o2=mate?.o||'',o=q.o||(o2&&o2[0]!=='s'?(o2[0]==='i'?'o':'i'):''),box=(s,t)=>[N(q.a,s),N(q.b,s),N(q.b,t),N(q.a,t)].map(p=>seg(p,p).slice(0,2));
   hits.push({k:'op',r:r.id,id:q.id,seg:seg(N(q.a,-6*pt),N(q.b,-6*pt)),box:box(-14*pt,T+14*pt),...(o[0]==='i'?{sw:box(-(q.b-q.a),0)}:o[0]==='o'?{sw:box(T,T+q.b-q.a)}:{}),...(j?{r2:j.id,id2:j.join.door}:{})})}
  // the thickness of each wall, written along it in its longest stretch without a door or window
