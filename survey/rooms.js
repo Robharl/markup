@@ -108,7 +108,7 @@ export async function sheet(rm,R){const furn=R.scan&&!S.cur().noFurn?(await furn
  for(let k=0;k<pages;k++){pg=doc.addPage([1190.55,841.89]);if(!k)plan();if(fixed&&k===pages-1&&k&&show.length-k*4<3&&(hi[0]-lo[0])<=3.3&&(hi[1]-lo[1])<=1.6)plan(50,122,110,true);show.slice(k*4,k*4+4).forEach((w,i)=>elev(w,i%2?340:208,i<2?196:80));
   poly([[10,8],[410,8],[410,50],[10,50]],null,.8);left(14,42,(rm.name+', plan and walls: '+S.project()).slice(0,95).toUpperCase(),14,true);
   const typed=R.scan?[...(R.by.Z==='read'?['ceiling '+f2(R.Z)]:[]),...R.list.filter(w=>w.read).map(w=>w.c+' '+f2(w.L)),...R.list.flatMap(w=>w.ops.filter(q=>Object.values(q.rd).some(Boolean)).map(q=>q.no))]:[['WD and WDO','W'],['WL and WR','D'],['ceiling','Z']].filter(a=>R.by[a[1]]==='read').map(a=>a[0]+' '+f2(R[a[1]])),th=R.list.filter(w=>w.thRead).map(w=>w.c+' '+f2(w.th));
-  left(14,36.5,'Scale 1:'+sc+(fixed?' unless noted,':'')+' at A3. Print at 100% / actual size. Dimensions in metres. Made on the phone '+new Date().toLocaleString('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+'. Walls are seen from inside the room.');
+  left(14,36.5,'Scale 1:'+sc+(fixed?' unless noted,':'')+' at A3. Print at 100% / actual size. Dimensions in metres. Made '+new Date().toLocaleString('en-GB',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})+'. Walls are seen from inside the room.');
   left(14,31.3,('Read on site: '+(typed.join(', ')||'nothing')+'. ').slice(0,95)+(R.scan?'~ = from the LiDAR scan: walls about 0.05 either way, windows can be much further out.':'~ = scaled from the photos, so check any size that matters. The room is drawn as a rectangle.'));
   left(14,26.1,('Wall thickness: '+(th.length?th.join(', ')+(th.length<R.list.length?'; the others are drawn 0.10.':'.'):'not given, drawn 0.10.')).slice(0,110)+' Wall names are as you walk in: WD door'+(R.rect?', WDO opposite, WL left, WR right.':', then clockwise.'));
   if(!R.warn.length&&rm.note)left(14,20.9,rm.note.slice(0,175));if(R.warn.length)left(14,20.9,('CHECK: '+R.warn.join(' ')).slice(0,170));left(14,15.7,'INDICATIVE ONLY. Not for construction or submission without a site survey.',9,true);if(pages>1)left(385,42,'Sheet '+(k+1)+' of '+pages);
@@ -118,6 +118,12 @@ const clean=t=>String(t).replace(/[^\x20-\x7e\xa0-\xff]/g,' ');
 export const fileName=rm=>(clean(rm.name).replace(/[\\/:*?"<>|.\[\]]/g,' ').replace(/\s+/g,' ').trim()||'Room')+' plan and walls.pdf';
 /* the sheets of all finished rooms, for a saved copy of the project */
 export async function files(){const out=[];for(const rm of rooms())try{const R=await work(rm);if(R.ok)out.push({name:fileName(rm),blob:await sheet(rm,R)})}catch{}const c=S.cur();if(c.scanPlan&&Scan.root(rooms()))try{out.push({name:'Outside elevations.pdf',blob:await Out.sheet(c,S.project(),await S.pdfLib())})}catch{}return out}
+
+/* the drawings as they are now, one kind at a time: plan, out = outside elevations, rooms = a sheet for each room */
+export async function pdfs(kind){const c=S.cur(),L=await S.pdfLib(),out=[];out.miss=[];
+ if(kind==='plan'){const at=Scan.layout(c).at;if(!Object.keys(at).length)throw Error('no joined rooms yet');const furn=c.noFurn?[]:(await furnish((c.rooms||[]).filter(r=>at[r.id]),(r,p)=>Scan.world(at[r.id],p))).L;out.push({name:'plan.pdf',data:(await Scan.plan(c,S.project(),L,furn)).data})}
+ if(kind==='out')out.push({name:'outside elevations.pdf',data:await Out.sheet(c,S.project(),L)});
+ if(kind==='rooms')for(const rm of rooms())try{const R=await work(rm);if(R.ok)out.push({name:fileName(rm),data:await sheet(rm,R)});else out.miss.push(rm.name+': not enough sizes')}catch(e){out.miss.push(rm.name+': '+(e?.message||e))}return out}
 
 // ---------- 3D ----------
 let furnOn=true;   // in the 3D view; the drawings have their switch in cur.noFurn
